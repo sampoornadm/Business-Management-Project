@@ -124,6 +124,43 @@ function toFormDefaults(result: TenderExtractionResultDto): Partial<TenderFormVa
   return defaults;
 }
 
+/**
+ * Progress of the background AI cleanup. A document with recognised sections reports real steps; a
+ * single-call cleanup has nothing to count, so the full bar just pulses.
+ */
+function NotesProgress({ completed, total }: { completed: number; total: number }) {
+  return (
+    <div className="space-y-2" role="status">
+      <p className="text-sm text-muted-foreground">
+        AI is tidying Terms &amp; Notes
+        {total > 1 ? ` — section ${Math.min(completed + 1, total)} of ${total}` : "…"}
+        <span className="block text-xs">
+          You can keep filling the form. Edits you make to the notes are kept. Creating the tender now saves the text as
+          it stands.
+        </span>
+      </p>
+      {/* Not a native <progress>: some browsers ignore the theme colour on it. */}
+      <div
+        role="progressbar"
+        aria-label="AI notes cleanup progress"
+        aria-valuemin={0}
+        aria-valuemax={total}
+        aria-valuenow={total > 1 ? completed : undefined}
+        className="h-2 overflow-hidden rounded-full bg-muted"
+      >
+        <div
+          className={cn(
+            "h-full w-full origin-left rounded-full bg-primary transition-transform duration-300",
+            // Nothing to count on a single-call cleanup: pulse to show the work is live.
+            total <= 1 && "animate-pulse",
+          )}
+          style={{ transform: `scaleX(${total > 1 ? Math.max(completed / total, 0.04) : 1})` }}
+        />
+      </div>
+    </div>
+  );
+}
+
 export default function NewTenderPage() {
   const router = useRouter();
   const { toast } = useToast();
@@ -154,6 +191,19 @@ export default function NewTenderPage() {
   // whatever the user has typed in the meantime (see TenderForm's notesOverride).
   const notesJob = useTenderNotesJob(notesJobId);
   const cleanedNotes = notesJob.data?.status === "ready" ? notesJob.data.notes : undefined;
+
+  const notesProgress =
+    notesJobId && !notesJob.isError ? (
+      <NotesProgress completed={notesJob.data?.completedSteps ?? 0} total={notesJob.data?.totalSteps ?? 1} />
+    ) : undefined;
+
+  useEffect(() => {
+    if (!notesJob.isError) return;
+    setNotesJobId(undefined);
+    setHint((prev) =>
+      [prev, "AI notes cleanup was lost — Terms & Notes are the raw extracted text."].filter(Boolean).join(" "),
+    );
+  }, [notesJob.isError]);
 
   useEffect(() => {
     if (notesJob.data?.status !== "ready") return;
@@ -354,6 +404,7 @@ export default function NewTenderPage() {
               className="hidden"
             />
           </div>
+          {notesProgress}
           {hint && <p className="text-sm text-amber-600 dark:text-amber-500">{hint}</p>}
         </CardContent>
       </Card>
@@ -404,6 +455,7 @@ export default function NewTenderPage() {
         submitLabel="Create tender"
         suggestedClientName={suggestedClientName}
         notesOverride={cleanedNotes}
+        notesStatus={notesProgress}
       />
     </div>
   );

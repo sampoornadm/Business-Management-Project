@@ -369,6 +369,8 @@ export class TenderExtractionService {
     const jobId = randomUUID();
     this.notesJobs.set(jobId, {
       status: "pending",
+      completedSteps: 0,
+      totalSteps: sections?.length ?? 1,
       warnings: [],
       expiresAt: Date.now() + NOTES_JOB_TTL_MS,
     });
@@ -385,7 +387,10 @@ export class TenderExtractionService {
     let notes: string | undefined;
     try {
       notes = sections
-        ? await this.cleanSections(sections, warnings)
+        ? await this.cleanSections(sections, warnings, (completedSteps) => {
+            const running = this.notesJobs.get(jobId);
+            if (running) this.notesJobs.set(jobId, { ...running, completedSteps });
+          })
         : cleanupNotes(
             stripCodeFence(
               await this.generateText(`${NOTES_PROMPT}${text.slice(0, MAX_NOTES_CHARS)}\n"""`, {
@@ -400,14 +405,16 @@ export class TenderExtractionService {
     const job = this.notesJobs.get(jobId);
     // Already swept (TTL) — the client gave up long ago; nothing to report to.
     if (!job) return;
-    this.notesJobs.set(jobId, { ...job, status: "ready", notes, warnings });
+    this.notesJobs.set(jobId, { ...job, status: "ready", completedSteps: job.totalSteps, notes, warnings });
   }
 
   /** Poll target for a background notes cleanup. Undefined once the job has expired. */
   getNotesJob(jobId: string): TenderNotesJobDto | undefined {
     this.sweepNotesJobs();
     const job = this.notesJobs.get(jobId);
-    return job && { status: job.status, notes: job.notes, warnings: job.warnings };
+    if (!job) return undefined;
+    const { status, completedSteps, totalSteps, notes, warnings } = job;
+    return { status, completedSteps, totalSteps, notes, warnings };
   }
 
   private sweepNotesJobs(): void {
@@ -427,6 +434,7 @@ export class TenderExtractionService {
   private async cleanSections(
     sections: ExtractedSection[],
     warnings: string[],
+    onSectionDone: (completed: number) => void,
   ): Promise<string | undefined> {
     // Sequential, not Promise.all: Ollama serialises anyway, so racing them only hid the fact
     // that the total was the sum — and a deadline cannot stop work that has all been started.
@@ -444,6 +452,7 @@ export class TenderExtractionService {
         continue;
       }
       cleanedParts.push(await this.cleanSection(section, warnings, remainingMs));
+      onSectionDone(cleanedParts.length);
     }
 
     if (ranOutOfTime) {

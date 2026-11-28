@@ -363,6 +363,9 @@ export interface TenderExtractionResultDto {
 
 export interface TenderNotesJobDto {
   status: "pending" | "ready";
+  /** LLM calls finished out of `totalSteps` (one per recognised section; 1 when the whole document is one call). */
+  completedSteps: number;
+  totalSteps: number;
   /** Cleaned notes markdown. Undefined while pending, and when cleanup produced nothing usable. */
   notes?: string;
   warnings: string[];
