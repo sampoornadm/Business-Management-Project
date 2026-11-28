@@ -86,7 +86,31 @@ function statusWhere(status: ItemStatus | undefined): Prisma.ItemWhereInput {
   }
 }
 
+export interface BoqLineForHistory {
+  description: string;
+  unit: string | null;
+  itemCode: string | null;
+  rfqItems: Array<{ itemId: string | null }>;
+}
+
+export interface StatementRateRow {
+  basicRate: number;
+  unit: string | null;
+  /** The client's item code as printed on the comparative statement. */
+  itemCode: string;
+  boqItem: { description: string; rfqItems: Array<{ itemId: string | null }> } | null;
+  bid: {
+    /** True for our own bid on the statement. */
+    isUs: boolean;
+    competitor: { name: string };
+    statement: { openedAt: Date; tender: { id: string; tenderNumber: string } };
+  };
+}
+
 export interface IItemsRepository {
+  findBoqLine(boqItemId: string, businessId: string): Promise<BoqLineForHistory | null>;
+  /** Every line rate on the business's comparative statements, ours and competitors'. */
+  findStatementRateRows(businessId: string): Promise<StatementRateRow[]>;
   findUnlinkedRfqItems(businessId: string): Promise<UnlinkedRfqItem[]>;
   findBoqNames(ids: string[]): Promise<BoqNameRow[]>;
   findOrCreateItem(businessId: string, canonicalName: string, unit: string | null): Promise<{ id: string }>;
@@ -149,6 +173,54 @@ export interface NearestConfirmedHsn extends ConfirmedHsnNeighbour {
 
 export class ItemsRepository implements IItemsRepository {
   constructor(private readonly prisma: PrismaClient) {}
+
+  // RfqItem.boqItemId is an unenforced reference (no Prisma relation), so the links are a second read.
+  private async rfqLinksByBoqItem(boqItemIds: string[]): Promise<Map<string, Array<{ itemId: string | null }>>> {
+    const links = new Map<string, Array<{ itemId: string | null }>>();
+    if (boqItemIds.length === 0) return links;
+    const rows = await this.prisma.rfqItem.findMany({
+      where: { boqItemId: { in: boqItemIds } },
+      select: { boqItemId: true, itemId: true },
+    });
+    for (const { boqItemId, itemId } of rows) {
+      links.set(boqItemId!, [...(links.get(boqItemId!) ?? []), { itemId }]);
+    }
+    return links;
+  }
+
+  async findBoqLine(boqItemId: string, businessId: string): Promise<BoqLineForHistory | null> {
+    const line = await this.prisma.boqItem.findFirst({
+      where: { id: boqItemId, boq: { tender: { businessId } } },
+      select: { description: true, unit: true, itemCode: true },
+    });
+    if (!line) return null;
+    return { ...line, rfqItems: (await this.rfqLinksByBoqItem([boqItemId])).get(boqItemId) ?? [] };
+  }
+
+  async findStatementRateRows(businessId: string): Promise<StatementRateRow[]> {
+    const rows = await this.prisma.comparativeBidItem.findMany({
+      where: { businessId },
+      select: {
+        basicRate: true,
+        unit: true,
+        itemCode: true,
+        boqItemId: true,
+        boqItem: { select: { description: true } },
+        bid: {
+          select: {
+            isUs: true,
+            competitor: { select: { name: true } },
+            statement: { select: { openedAt: true, tender: { select: { id: true, tenderNumber: true } } } },
+          },
+        },
+      },
+    });
+    const links = await this.rfqLinksByBoqItem([...new Set(rows.flatMap((row) => row.boqItemId ?? []))]);
+    return rows.map(({ boqItemId, boqItem, ...row }) => ({
+      ...row,
+      boqItem: boqItem && { description: boqItem.description, rfqItems: links.get(boqItemId!) ?? [] },
+    }));
+  }
 
   findUnlinkedRfqItems(businessId: string): Promise<UnlinkedRfqItem[]> {
     return this.prisma.rfqItem.findMany({

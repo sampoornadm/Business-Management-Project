@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { LikelyBiddersLine, RateToBeatHint } from "@/components/competitors/rate-to-beat";
+import { RateHistoryDialog } from "@/components/items/rate-history-dialog";
 import {
   useBulkUpdateBoqItems,
   useConfirmRateSource,
@@ -60,6 +61,7 @@ export function BoqItemGrid({
   const canEdit = hasPermission(roleName, "boq:update") && boq.isCurrent;
   const canEditPricing = canEdit && !ratesLocked;
   const canSendRfq = hasPermission(roleName, "rfq:create");
+  const canSeeRates = hasPermission(roleName, "rfq:read");
   const ratesToBeat = useRatesToBeat(tenderId, hasPermission(roleName, "competitors:read")).data;
   const rateToBeatByCode = new Map(ratesToBeat?.items.map((entry) => [entry.itemCode, entry]));
 
@@ -233,6 +235,9 @@ export function BoqItemGrid({
       widthClassName: "w-[26%] min-w-[14rem]",
       getValue: (item) => item.description,
       onCommit: (item, value) => void commitField(item, "description", value),
+      // Below the cell rather than inside it, so it also shows while the description is editable.
+      renderBelow: (item) =>
+        canSeeRates && isLeaf(item) ? <RateHistoryDialog boqItemId={item.id} description={item.description} /> : null,
       render: (item) => (
         <span className="whitespace-pre-wrap break-words">
           {item.description}

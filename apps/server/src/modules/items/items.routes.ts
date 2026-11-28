@@ -9,6 +9,7 @@ import {
   classifyBatchSchema,
   exportItemsQuerySchema,
   listItemsQuerySchema,
+  rateHistoryQuerySchema,
   renameItemSchema,
   updateItemCategorySchema,
 } from "./items.validation.js";
@@ -107,6 +108,32 @@ export function createItemsRouter(controller: ItemsController): Router {
    *     responses:
    *       200: { description: Updated item detail }
    */
+  /**
+   * @openapi
+   * /items/rate-history:
+   *   get:
+   *     tags: [Items]
+   *     summary: Vendor, own and competitor rates over time for an item or a tender line
+   *     description: Rates read from comparative statements (competitors' and our bid) need competitors:read.
+   *     security: [{ bearerAuth: [] }]
+   *     parameters:
+   *       - in: query
+   *         name: itemId
+   *         schema: { type: string }
+   *       - in: query
+   *         name: boqItemId
+   *         schema: { type: string }
+   *     responses:
+   *       200: { description: Rate points, oldest first }
+   */
+  router.get(
+    "/rate-history",
+    authenticateMiddleware,
+    requirePermission("rfq:read"),
+    validate(rateHistoryQuerySchema, "query"),
+    controller.rateHistory,
+  );
+
   router.get("/:id", authenticateMiddleware, requirePermission("rfq:read"), controller.getById);
   router.patch(
     "/:id",

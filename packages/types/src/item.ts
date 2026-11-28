@@ -108,3 +108,26 @@ export interface RenameItemInput {
 export function formatItemCodeForDisplay(code: string): string {
   return /^\d{11}$/.test(code) ? `${code.slice(0, 2)} ${code.slice(2, 4)} ${code.slice(4, 8)} ${code.slice(8)}` : code;
 }
+
+export type ItemRateSource = "VENDOR" | "OWN" | "COMPETITOR";
+
+/** One rate seen for an item: a vendor's quote, our quoted rate, or a competitor's at price opening. */
+export interface ItemRatePointDto {
+  source: ItemRateSource;
+  rate: number;
+  date: string;
+  unit: string | null;
+  /** Vendor or competitor name; null for our own rate. */
+  party: string | null;
+  tenderId: string | null;
+  tenderNumber: string | null;
+}
+
+export interface ItemRateHistoryDto {
+  /** Null when a tender line has no inventory item yet (competitor rates can still match it). */
+  itemId: string | null;
+  name: string;
+  unit: string | null;
+  /** Oldest first. */
+  points: ItemRatePointDto[];
+}

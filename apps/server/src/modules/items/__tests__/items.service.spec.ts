@@ -20,6 +20,8 @@ import type {
   ItemQuoteRow,
   ItemRow,
   NearestConfirmedMatch,
+  BoqLineForHistory,
+  StatementRateRow,
   UnlinkedRfqItem,
 } from "../items.repository.js";
 import { ItemsService } from "../items.service.js";
@@ -33,6 +35,17 @@ class FakeItemsRepository implements IItemsRepository {
   itemForClassify: ItemForClassify | null = null;
   confirmedForMatch: ConfirmedMatchRow[] = [];
   nearestMatches: NearestConfirmedMatch[] = [];
+
+  boqLines = new Map<string, BoqLineForHistory>();
+  statementRows: StatementRateRow[] = [];
+
+  findBoqLine(boqItemId: string): Promise<BoqLineForHistory | null> {
+    return Promise.resolve(this.boqLines.get(boqItemId) ?? null);
+  }
+
+  findStatementRateRows(): Promise<StatementRateRow[]> {
+    return Promise.resolve(this.statementRows);
+  }
 
   findUnlinkedRfqItems(): Promise<UnlinkedRfqItem[]> {
     return Promise.resolve([]);
@@ -181,6 +194,123 @@ describe("ItemsService.renameItem", () => {
       new FakeClassifier() as unknown as IHsnClassifier,
       ratesRepository as unknown as IHistoricalRatesRepository,
     );
+  });
+
+  describe("getRateHistory", () => {
+    const competitorRow = (overrides: {
+      description: string;
+      itemCode: string;
+      rate: number;
+      openedAt: string;
+      isUs?: boolean;
+      tenderId?: string;
+    }) => ({
+      basicRate: overrides.rate,
+      unit: "M",
+      itemCode: overrides.itemCode,
+      boqItem: { description: overrides.description, rfqItems: [] },
+      bid: {
+        isUs: overrides.isUs ?? false,
+        competitor: { name: overrides.isUs ? "Our firm" : "Rival Traders" },
+        statement: {
+          openedAt: new Date(overrides.openedAt),
+          tender: { id: overrides.tenderId ?? "t-1", tenderNumber: "TND-1" },
+        },
+      },
+    });
+
+    beforeEach(() => {
+      repository.items.set("item-1", makeItem({ id: "item-1", canonicalName: "Copper Cable 4C" }));
+      ratesRepository.findByItem.mockResolvedValue([
+        {
+          kind: "VENDOR",
+          rate: 90,
+          unit: "M",
+          effectiveDate: new Date("2026-10-01"),
+          vendor: { id: "v1", name: "Acme" },
+          sourceTenderId: null,
+          tenderNumber: null,
+        },
+      ]);
+      repository.statementRows = [
+        // Matched by the line's description...
+        competitorRow({ description: "Copper  Cable 4C", itemCode: "111", rate: 120, openedAt: "2026-11-01" }),
+        // ...and this one only by sharing its client item code.
+        competitorRow({ description: "CABLE CU 4 CORE", itemCode: "111", rate: 110, openedAt: "2026-09-01" }),
+        competitorRow({ description: "Steel pipe", itemCode: "222", rate: 5, openedAt: "2026-09-01" }),
+      ];
+    });
+
+    it("merges vendor and competitor rates for an item, oldest first", async () => {
+      const history = await service.getRateHistory({ itemId: "item-1" }, BUSINESS_ID, true);
+
+      expect(history.points.map((p) => [p.source, p.party, p.rate])).toEqual([
+        ["COMPETITOR", "Rival Traders", 110],
+        ["VENDOR", "Acme", 90],
+        ["COMPETITOR", "Rival Traders", 120],
+      ]);
+    });
+
+    it("counts our bid from a statement only where the tender has no saved rate of ours", async () => {
+      const ours = { description: "Copper Cable 4C", itemCode: "111", openedAt: "2026-11-05", isUs: true };
+      repository.statementRows = [
+        competitorRow({ ...ours, rate: 95, tenderId: "t-saved" }),
+        competitorRow({ ...ours, rate: 97, tenderId: "t-unsaved" }),
+      ];
+      ratesRepository.findByItem.mockResolvedValue([
+        {
+          kind: "OWN",
+          rate: 99,
+          unit: "M",
+          effectiveDate: new Date("2026-11-02"),
+          vendor: null,
+          sourceTenderId: "t-saved",
+          tenderNumber: "TND-SAVED",
+        },
+      ]);
+
+      const history = await service.getRateHistory({ itemId: "item-1" }, BUSINESS_ID, true);
+
+      expect(history.points.map((p) => [p.source, p.party, p.rate, p.tenderId])).toEqual([
+        ["OWN", null, 99, "t-saved"],
+        ["OWN", null, 97, "t-unsaved"],
+      ]);
+    });
+
+    it("leaves competitor rates out without permission", async () => {
+      const history = await service.getRateHistory({ itemId: "item-1" }, BUSINESS_ID, false);
+
+      expect(history.points.map((p) => p.source)).toEqual(["VENDOR"]);
+    });
+
+    it("finds a tender line's item by its exact name when no RFQ links it", async () => {
+      repository.boqLines.set("line-1", {
+        description: " Copper Cable  4C ",
+        unit: "M",
+        itemCode: null,
+        rfqItems: [],
+      });
+
+      const history = await service.getRateHistory({ boqItemId: "line-1" }, BUSINESS_ID, true);
+
+      expect(history.itemId).toBe("item-1");
+      expect(history.points).toHaveLength(3);
+    });
+
+    it("still matches competitor rates by item code for a line with no inventory item", async () => {
+      repository.boqLines.set("line-2", { description: "Brand new part", unit: "NOS", itemCode: "222", rfqItems: [] });
+
+      const history = await service.getRateHistory({ boqItemId: "line-2" }, BUSINESS_ID, true);
+
+      expect(history).toMatchObject({ itemId: null, name: "Brand new part" });
+      expect(history.points.map((p) => p.rate)).toEqual([5]);
+    });
+
+    it("rejects a tender line from another business", async () => {
+      await expect(service.getRateHistory({ boqItemId: "missing" }, BUSINESS_ID, true)).rejects.toThrow(
+        "Tender line not found",
+      );
+    });
   });
 
   it("getItemDetail splits vendor and own rates newest first", async () => {
