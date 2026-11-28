@@ -59,7 +59,7 @@ test.describe("Tenders", () => {
   test("shows a filtered-empty state when no tenders match the search", async ({ page }) => {
     await login(page);
     await page.goto("/tenders");
-    await page.fill('input[placeholder="Search by title or tender number..."]', `no-such-tender-${Date.now()}`);
+    await page.fill('input[placeholder="Search by title or tender number"]', `no-such-tender-${Date.now()}`);
     await expect(page.getByText("No tenders match your filters")).toBeVisible();
   });
 });
