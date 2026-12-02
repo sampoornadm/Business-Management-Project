@@ -1,4 +1,8 @@
 /// <reference lib="dom" />
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
 import { chromium, type Browser, type Frame, type Page } from "playwright-core";
 
 import type { Widget } from "../portal-bid.types.js";
@@ -21,7 +25,14 @@ export interface ConditionRow {
   conditions: Record<string, string>;
 }
 
-type ConditionItem = { itemCode: string; conditions: Record<string, { id: string; value: string }> };
+type GridView = {
+  items: ConditionItem[];
+  /** Condition rows above the window's first item node: the tail of an item cut off by the window. */
+  leading: Record<string, { id: string; value: string }>;
+  signature: string;
+  scroll: { position: number; max: number; min: number; page: number } | null;
+};
+type ConditionItem = { itemCode: string; itemNo: number; conditions: Record<string, { id: string; value: string }> };
 const hasConditions = (item: ConditionItem | undefined) => Object.keys(item?.conditions ?? {}).length > 0;
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const collapse = (text: string) => text.replace(/[\s\u00a0]+/g, " ").trim();
@@ -30,6 +41,16 @@ const DOM_QUIET_MS = 150;
 const QUIET_CAP_MS = 3000;
 const CLICK_TIMEOUT_MS = 5000;
 const ATTEMPTS = 3;
+// A grid of 100 rows per window and 12 rows per item stays well under these.
+const MAX_SCROLLS = 80;
+const MAX_SEEK_STEPS = 40;
+// Wheel notches (or arrow clicks) per scroll step: small enough never to jump past a whole window.
+const WHEEL_NOTCHES = 5;
+// A "page" step aims to move this share of a window, so consecutive windows always overlap.
+const PAGE_SHARE = 0.6;
+const SCROLL_WAYS = ["mouse wheel", "scrollbar button", "PageDown/PageUp"] as const;
+/** Where a real portal session keeps its grid log and page snapshots (`fill.log`, `*.html`). */
+export const defaultFillCaptureDir = () => path.join(os.homedir(), ".bmp-portal-capture", "fill");
 
 /**
  * Drives one SAIL ISP (SAP Web Dynpro) tab in a Chrome the user already logged in to. Control ids
@@ -46,6 +67,8 @@ export class PortalSession {
   constructor(
     private readonly page: Page,
     private readonly frame: Frame = page.mainFrame(),
+    /** Folder for the grid walk's log and page snapshots; none in tests. */
+    private readonly captureDir: string | null = null,
   ) {
     // Count only the portal's own action POSTs: it also keeps other connections open for good,
     // which is why waiting for "network idle" always ran into its timeout.
@@ -70,6 +93,13 @@ export class PortalSession {
 
   private readonly detach: () => void;
   private inFlight = 0;
+  /** Portal item number of each item code, learned by `readConditionRows`, to know which way to scroll. */
+  private itemNos = new Map<string, number>();
+  /** Index into SCROLL_WAYS of the way that last moved the grid. */
+  private scrollWay = 0;
+  private scrollWayKnown = false;
+  /** Grid rows one wheel notch (or arrow click) moved, the most seen; null until measured. */
+  private rowsPerNotch: number | null = null;
   private browser: Browser | undefined;
 
   static async attach(cdpUrl: string): Promise<PortalSession> {
@@ -102,7 +132,7 @@ export class PortalSession {
   static async findIn(pages: Page[]): Promise<PortalSession | null> {
     for (const page of pages) {
       for (const frame of page.frames()) {
-        const session = new PortalSession(page, frame);
+        const session = new PortalSession(page, frame, defaultFillCaptureDir());
         if (await session.isResponsePage().catch(() => false)) return session;
         session.detach();
       }
@@ -237,62 +267,216 @@ export class PortalSession {
   }
 
   /**
-   * Every item on the Conditions grid with its condition amounts. The grid only renders a window of
-   * rows (about 100, so ~8 expanded items), so it collapses everything and opens one item at a time.
+   * Every item on the Conditions grid with its condition amounts. The grid (an SAP SapTable) only
+   * renders a window of about 100 rows (~8 expanded items) and fetches the next window from the
+   * server when it is scrolled, so this expands everything, goes to the top and reads window by
+   * window on the way down.
    */
   async readConditionRows(): Promise<ConditionRow[]> {
-    await this.collapseAll();
-    const collapsed = await this.pollItems((items) => items.length > 0 && items.every((i) => !hasConditions(i)));
-    const rows: ConditionRow[] = [];
-    for (const { itemCode } of collapsed) {
-      await this.setNode(itemCode, "Expand");
-      const items = await this.pollItems((all) => hasConditions(all.find((i) => i.itemCode === itemCode)));
-      const item = items.find((i) => i.itemCode === itemCode);
-      rows.push({
-        itemCode,
-        conditions: Object.fromEntries(Object.entries(item?.conditions ?? {}).map(([type, cell]) => [type, cell.value])),
-      });
-      await this.setNode(itemCode, "Collapse");
-      await this.pollItems((all) => !hasConditions(all.find((i) => i.itemCode === itemCode)));
+    await this.expandAll();
+    await this.pollItems((items) => items.some(hasConditions));
+    await this.capture("conditions-start");
+    for (let step = 0; step < MAX_SCROLLS && (await this.scrollStep("up", "page")); step += 1);
+    const seen = new Map<string, ConditionItem>();
+    let lastCode: string | null = null;
+    for (let step = 0; step < MAX_SCROLLS; step += 1) {
+      const { items, leading, signature, scroll } = await this.gridView();
+      this.trace(`read window at row ${scroll?.position ?? "?"}: ${signature.slice(0, 200)}`);
+      // Rows above the window's first item node are the tail of the item just before it (or, in a
+      // window with no node at all, of the last item seen).
+      const first = items[0];
+      const carried = first
+        ? [...seen.values()].find((item) => item.itemNo === first.itemNo - 1)
+        : lastCode
+          ? seen.get(lastCode)
+          : undefined;
+      if (carried) carried.conditions = { ...carried.conditions, ...leading };
+      for (const item of items) {
+        const before = seen.get(item.itemCode);
+        seen.set(item.itemCode, { ...item, conditions: { ...before?.conditions, ...item.conditions } });
+      }
+      lastCode = items[items.length - 1]?.itemCode ?? lastCode;
+      if (!(await this.scrollStep("down", "page"))) break;
     }
-    return rows;
+    const rows = [...seen.values()].sort((a, b) => a.itemNo - b.itemNo);
+    this.itemNos = new Map(rows.map((row) => [row.itemCode, row.itemNo]));
+    if (rows.length > 0 && !rows.some(hasConditions)) {
+      this.trace("no condition rows recognised under any item");
+      await this.capture("conditions-unrecognised");
+    }
+    return rows.map(({ itemCode, conditions }) => ({
+      itemCode,
+      conditions: Object.fromEntries(Object.entries(conditions).map(([type, cell]) => [type, cell.value])),
+    }));
   }
 
+  /**
+   * Types one condition amount. When the item is outside the rendered window this scrolls the grid
+   * toward it (the portal commits what was typed with that scroll's round trip) and waits for the
+   * new window before typing.
+   */
   async writeCondition(itemCode: string, conditionType: string, amount: string): Promise<void> {
+    if (!this.itemNos.has(itemCode)) await this.readConditionRows();
+    const target = this.itemNos.get(itemCode);
+    if (target === undefined) throw new Error(`item not found: ${itemCode}`);
     const hasCell = (items: ConditionItem[]) => Boolean(items.find((i) => i.itemCode === itemCode)?.conditions[conditionType]);
     // A previous edit may still be re-rendering the grid; give it a moment before moving anything.
     let items = await this.pollItems(hasCell, 1500);
-    // The grid renders a window of rows and re-expands every node after each edit, so when the cell
-    // is not in view, collapse all and open just this item.
-    if (!hasCell(items)) {
-      await this.collapseAll();
-      await this.pollItems((all) => all.length > 0 && all.every((i) => !hasConditions(i)));
-      await this.setNode(itemCode, "Expand");
-      items = await this.pollItems(hasCell);
+    for (let step = 0; !hasCell(items); step += 1) {
+      if (step >= MAX_SEEK_STEPS) {
+        await this.capture(`unreachable-${itemCode}`);
+        throw new Error(`could not bring item ${itemCode} into view on the Conditions grid`);
+      }
+      const index = items.findIndex((i) => i.itemCode === itemCode);
+      const shown = items[index];
+      // Rows under an item end where the next item's row begins; the last item in view may be cut off.
+      const complete = shown !== undefined && index < items.length - 1;
+      if (complete && hasConditions(shown)) throw new Error(`condition not found: ${conditionType}`);
+      if (complete) {
+        await this.setNode(itemCode, "Expand");
+      } else {
+        const numbers = items.map((i) => i.itemNo);
+        const direction = !shown && numbers.length > 0 && target < Math.min(...numbers) ? "up" : "down";
+        // In view but cut off at the bottom: nudge one notch, or a full step would jump past it.
+        if (!(await this.scrollStep(direction, shown ? 1 : WHEEL_NOTCHES))) {
+          // The bottom of the grid: nothing more will come into view under the last item.
+          if (shown && hasConditions(shown)) throw new Error(`condition not found: ${conditionType}`);
+          if (shown) await this.setNode(itemCode, "Expand");
+          else if (step > 0) {
+            await this.capture(`unreachable-${itemCode}`);
+            throw new Error(`could not scroll the Conditions grid to item ${itemCode}`);
+          }
+        }
+      }
+      items = await this.pollItems(hasCell, 1500);
     }
-    const item = items.find((row) => row.itemCode === itemCode);
-    if (!item) throw new Error(`item not found: ${itemCode}`);
-    const cell = item.conditions[conditionType];
-    if (!cell) throw new Error(`condition not found: ${conditionType}`);
+    const cell = items.find((row) => row.itemCode === itemCode)!.conditions[conditionType]!;
     await this.typeInto(cell.id, amount);
   }
 
   /** Re-reads the grid until `done` holds or the timeout passes; returns the last reading. */
   private async pollItems(done: (items: ConditionItem[]) => boolean, timeoutMs = 5000): Promise<ConditionItem[]> {
     const deadline = Date.now() + timeoutMs;
-    let items = await this.conditionIndex();
+    let items = (await this.gridView()).items;
     while (!done(items) && Date.now() < deadline) {
       await this.page.waitForTimeout(120);
-      items = await this.conditionIndex();
+      items = (await this.gridView()).items;
     }
     return items;
   }
 
-  private async collapseAll(): Promise<void> {
-    const link = this.frame.locator('a[ct="LN"]').filter({ hasText: /^\s*Collapse All\s*$/ }).filter({ visible: true });
-    if ((await link.count()) === 0) throw new Error("Collapse All link not found on the Conditions grid");
+  private async expandAll(): Promise<void> {
+    const link = this.frame.locator('a[ct="LN"]').filter({ hasText: /^\s*Expand All\s*$/ }).filter({ visible: true });
+    if ((await link.count()) === 0) {
+      this.trace("no Expand All link; reading the grid as it is");
+      return;
+    }
     await link.first().click({ timeout: CLICK_TIMEOUT_MS });
     await this.settle();
+  }
+
+  /**
+   * Moves the grid's rendered window one step and reports whether it moved. The window only changes
+   * after a server round trip, so it first lets any pending edit go through, then tries the mouse
+   * wheel, the scrollbar's arrow button and PageDown/PageUp in turn, starting with whichever worked
+   * last time.
+   */
+  private async scrollStep(direction: "up" | "down", size: number | "page" = WHEEL_NOTCHES): Promise<boolean> {
+    await this.quiet();
+    const { signature: before, scroll } = await this.gridView();
+    // The grid's own scrollbar says where the window is: at an edge there is nothing to wait for.
+    if (scroll && (direction === "up" ? scroll.position <= scroll.min : scroll.position >= scroll.max)) return false;
+    // How far one notch moves the grid is learned from the scrollbar after the first step.
+    const notches =
+      size !== "page"
+        ? size
+        : scroll && this.rowsPerNotch
+          ? Math.max(1, Math.floor((scroll.page * PAGE_SHARE) / this.rowsPerNotch))
+          : WHEEL_NOTCHES;
+    const ways = [
+      () => this.wheelGrid(direction, notches),
+      () => this.pressScrollButton(direction, notches),
+      () => this.pageKey(direction),
+    ];
+    // Once a way has moved the grid, a step it cannot move means the edge, not a wrong way.
+    for (let n = 0; n < (this.scrollWayKnown ? 1 : ways.length); n += 1) {
+      const way = (this.scrollWay + n) % ways.length;
+      if (!(await ways[way]!().catch(() => false))) continue;
+      if (await this.waitForChange(before)) {
+        if (way !== this.scrollWay) this.trace(`scrolling ${direction} works via ${SCROLL_WAYS[way]}`);
+        const after = (await this.gridView()).scroll;
+        const moved = scroll && after ? Math.abs(after.position - scroll.position) : 0;
+        if (way !== 2 && moved > 0) this.rowsPerNotch = Math.max(this.rowsPerNotch ?? 0, moved / notches);
+        this.scrollWay = way;
+        this.scrollWayKnown = true;
+        return true;
+      }
+    }
+    this.trace(`grid did not move ${direction}`);
+    return false;
+  }
+
+  private async waitForChange(before: string, timeoutMs = 4000): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      await this.quiet();
+      if ((await this.gridView()).signature !== before) return true;
+      await this.page.waitForTimeout(150);
+    }
+    return false;
+  }
+
+  /** Marks the SapTable holding the item rows so locators can reach it; false when there is none. */
+  private markGrid(): Promise<boolean> {
+    return this.run(() => {
+      document.querySelectorAll("[data-bmp-grid]").forEach((el) => el.removeAttribute("data-bmp-grid"));
+      const node = Array.from(document.querySelectorAll('span[ct="TV"]')).find((el) =>
+        /^\s*Item\s+\d+\s*-/.test(el.textContent ?? ""),
+      );
+      const grid = node?.closest('[ct="ST"]') ?? node?.closest("table");
+      grid?.setAttribute("data-bmp-grid", "1");
+      return Boolean(grid);
+    });
+  }
+
+  private async wheelGrid(direction: "up" | "down", notches: number): Promise<boolean> {
+    if (!(await this.markGrid())) return false;
+    const grid = this.frame.locator('[data-bmp-grid="1"]');
+    await grid.scrollIntoViewIfNeeded({ timeout: CLICK_TIMEOUT_MS }).catch(() => undefined);
+    const box = await grid.boundingBox();
+    if (!box) return false;
+    // The page around the grid scrolls too (the outer scrollbar), so the grid can sit partly above
+    // or below the window: aim at the middle of the part that is on screen, or the wheel misses it.
+    const height = await this.page.evaluate(() => window.innerHeight);
+    const top = Math.max(box.y, 0);
+    const bottom = Math.min(box.y + box.height, height);
+    if (bottom <= top) return false;
+    await this.page.mouse.move(box.x + box.width * 0.4, (top + bottom) / 2);
+    for (let notch = 0; notch < notches; notch += 1) {
+      await this.page.mouse.wheel(0, direction === "down" ? 120 : -120);
+    }
+    return true;
+  }
+
+  private async pressScrollButton(direction: "up" | "down", clicks: number): Promise<boolean> {
+    if (!(await this.markGrid())) return false;
+    const suffix = direction === "down" ? "Nxt" : "Prev";
+    const button = this.frame
+      .locator(`[id$="-scrollV-${suffix}"], [data-bmp-grid="1"] [id*="vscroll"][id$="${suffix}"]`)
+      .filter({ visible: true });
+    if ((await button.count()) === 0) return false;
+    for (let click = 0; click < clicks; click += 1) await button.first().click({ timeout: CLICK_TIMEOUT_MS });
+    return true;
+  }
+
+  /** Focuses the last (or first) amount cell in view and presses PageDown (PageUp); types nothing. */
+  private async pageKey(direction: "up" | "down"): Promise<boolean> {
+    const cells = (await this.gridView()).items.flatMap((item) => Object.values(item.conditions));
+    const cell = direction === "down" ? cells[cells.length - 1] : cells[0];
+    if (!cell) return false;
+    await this.frame.locator(`#${cell.id}`).focus({ timeout: CLICK_TIMEOUT_MS });
+    await this.page.keyboard.press(direction === "down" ? "PageDown" : "PageUp");
+    return true;
   }
 
   /** Opens or closes an item's node; a no-op when the node is already in that state or absent. */
@@ -308,6 +492,31 @@ export class PortalSession {
     if ((await toggle.count()) === 0) return;
     await toggle.first().click({ timeout: CLICK_TIMEOUT_MS });
     await this.settle();
+  }
+
+  /** One line of what the grid walk did, appended to the capture folder's fill.log. */
+  private trace(line: string): void {
+    if (!this.captureDir) return;
+    try {
+      mkdirSync(this.captureDir, { recursive: true });
+      appendFileSync(path.join(this.captureDir, "fill.log"), `${new Date().toISOString()} ${line}\n`);
+    } catch {
+      // Diagnostics only; the fill does not depend on them.
+    }
+  }
+
+  /** Saves the page as the portal drew it, for studying a grid the walk could not handle. */
+  private async capture(name: string): Promise<void> {
+    if (!this.captureDir) return;
+    const html = await this.frame.content().catch(() => null);
+    if (!html) return;
+    try {
+      mkdirSync(this.captureDir, { recursive: true });
+      writeFileSync(path.join(this.captureDir, `${name}.html`), html);
+      this.trace(`saved ${name}.html`);
+    } catch {
+      // Diagnostics only.
+    }
   }
 
   /** Read-only: which of `labels` are absent from the page, and which match more than one control. */
@@ -350,28 +559,67 @@ export class PortalSession {
     }, controlId);
   }
 
-  private conditionIndex(): Promise<ConditionItem[]> {
+  /**
+   * The items in the grid's rendered window with their condition cells, plus a signature of what
+   * is in view (it changes when the window moves). Cells are grouped by the row's `rr` index rather
+   * than by `<tr>`: a SapTable can draw one row as several `<tr>`s (fixed and scrolling columns).
+   */
+  private gridView(): Promise<GridView> {
     return this.run(() => {
-      type Group = { itemCode: string; conditions: Record<string, { id: string; value: string }> };
-      const groups: Group[] = [];
-      let current: Group | null = null;
+      const rows = new Map<string, Element[]>();
       // Only real grid rows: the tree's hierarchy cells hold nested tables with their own <tr>s.
-      const rows = Array.from(document.querySelectorAll("tr")).filter((tr) => tr.querySelector(":scope > td[cc]"));
-      for (const tr of rows) {
-        const node = tr.querySelector('td[cc="1"] span[ct="TV"]')?.textContent ?? "";
+      const trs = Array.from(document.querySelectorAll("tr")).filter((tr) => tr.querySelector(":scope > td[cc]"));
+      trs.forEach((tr, index) => {
+        const rr = tr.getAttribute("rr");
+        const key = rr === null ? `#${index}` : `${tr.closest('[ct="ST"]')?.id ?? ""}:${rr}`;
+        const cells = Array.from(tr.children).filter((cell) => cell.hasAttribute("cc"));
+        rows.set(key, [...(rows.get(key) ?? []), ...cells]);
+      });
+      // A cell names its column in lsdata (`8:'Condition\x20Type'`); column order differs per tender.
+      const column = (cell: Element) =>
+        (/8:'([^']*)'/.exec(cell.getAttribute("lsdata") ?? "")?.[1] ?? "").replace(/\\x20/g, " ");
+      type Cells = Record<string, { id: string; value: string }>;
+      type Item = { itemCode: string; itemNo: number; conditions: Cells };
+      const items: Item[] = [];
+      const leading: Cells = {};
+      const seen: string[] = [];
+      let current: Item | null = null;
+      for (const cells of rows.values()) {
+        const at = (cc: string) => cells.find((cell) => cell.getAttribute("cc") === cc);
+        const node = (at("1")?.querySelector('span[ct="TV"]')?.textContent ?? "").trim();
         if (node) {
-          const match = /^Item\s+\d+\s*-\s*(\S+)/.exec(node.trim());
-          current = match ? { itemCode: match[1]!, conditions: {} } : null;
-          if (current) groups.push(current);
+          seen.push(node);
+          const match = /^Item\s+(\d+)\s*-\s*(\S+)/.exec(node);
+          current = match ? { itemNo: Number(match[1]), itemCode: match[2]!, conditions: {} } : null;
+          if (current) items.push(current);
           continue;
         }
-        if (!current) continue;
-        const amount = tr.querySelector(':scope > td[cc="3"] input') as HTMLInputElement | null;
-        const cells = Array.from(tr.children).filter((cell) => cell.hasAttribute("cc"));
-        const type = cells[cells.length - 1]?.querySelector("input") as HTMLInputElement | null;
-        if (amount && type?.value) current.conditions[type.value] = { id: amount.id, value: amount.value };
+        const last = cells.reduce<Element | undefined>(
+          (best, cell) => (!best || Number(cell.getAttribute("cc")) > Number(best.getAttribute("cc")) ? cell : best),
+          undefined,
+        );
+        const amountCell = cells.find((cell) => column(cell) === "Amount") ?? at("3");
+        const typeCell = cells.find((cell) => column(cell) === "Condition Type") ?? last;
+        const amount = amountCell?.querySelector("input") as HTMLInputElement | null;
+        const type = (typeCell?.querySelector("input") as HTMLInputElement | null)?.value;
+        if (type) seen.push(type);
+        if (!amount || !type) continue;
+        // Header conditions sit under the Header node (current is null there); only rows above
+        // every node are a previous window's item carried over.
+        if (current) current.conditions[type] = { id: amount.id, value: amount.value };
+        else if (items.length === 0 && !seen.some((text) => /^Header$/.test(text))) leading[type] = { id: amount.id, value: amount.value };
       }
-      return groups;
+      // The SapTable's vertical scrollbar: {0: first row in view, 1: last possible first row, 2: first, 3: rows per window}.
+      const gridId = document
+        .evaluate('//span[@ct="TV"][starts-with(normalize-space(.), "Item ")]', document, null, 9, null)
+        .singleNodeValue?.parentElement?.closest('[ct="ST"]')?.id;
+      const bar = gridId ? document.getElementById(`${gridId}-scrollV`) : null;
+      const data = bar?.getAttribute("lsdata") ?? "";
+      const num = (key: number) => Number(new RegExp(`[{,]${key}:(\\d+)`).exec(data)?.[1] ?? NaN);
+      const scroll = bar && !Number.isNaN(num(0))
+        ? { position: num(0), max: num(1), min: num(2) || 1, page: num(3) }
+        : null;
+      return { items, leading, signature: `${scroll?.position ?? ""}|${seen.join("|")}`, scroll };
     });
   }
 

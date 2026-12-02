@@ -206,7 +206,8 @@ describe("PortalSession inside the portal's iframe", () => {
   });
 });
 
-describe("PortalSession on the Conditions grid", () => {
+// Real scrolling against a grid that re-renders after a delay, and a 4 s wait at each edge: slow.
+describe("PortalSession on the Conditions grid", { timeout: 90_000 }, () => {
   let session: PortalSession;
 
   beforeEach(async () => {
@@ -217,7 +218,7 @@ describe("PortalSession on the Conditions grid", () => {
 
   it("reads every item even when the grid only renders a window of rows", async () => {
     const rows = await session.readConditionRows();
-    expect(rows.map((r) => r.itemCode)).toEqual(["71802001600160", "5550001", "6660002"]);
+    expect(rows.map((r) => r.itemCode)).toEqual(["71802001600160", "5550001", "6660002", "7770003", "8880004"]);
     expect(rows[0]!.conditions).toEqual({
       Price: "17.75",
       "CGST (Ded-ITC) %": "9.00",
@@ -243,6 +244,14 @@ describe("PortalSession on the Conditions grid", () => {
     const rows = await session.readConditionRows();
     expect(rows[2]!.conditions).toMatchObject({ Price: "4", "CGST (Ded-ITC) %": "9", "SGST (Ded-ITC) %": "9" });
     expect(rows[1]!.conditions.Price).toBe("3");
+  });
+
+  it("fills items below the window by scrolling down, then comes back up for an earlier one", async () => {
+    await session.writeCondition("8880004", "IGST (Ded-ITC) %", "5");
+    await session.writeCondition("5550001", "SGST (Ded-ITC) %", "6");
+    const rows = await session.readConditionRows();
+    expect(rows[4]!.conditions["IGST (Ded-ITC) %"]).toBe("5");
+    expect(rows[1]!.conditions["SGST (Ded-ITC) %"]).toBe("6");
   });
 
   it("fails when the item or condition is not on the grid", async () => {
