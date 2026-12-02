@@ -71,6 +71,7 @@ Description:`;
   // actually exercise the BOQ-commit path.
 }
 
+const MINIMAL_PDF = "%PDF-1.4\n%%EOF\n";
 const NO_TENDER_NUMBER_TEXT = "This document has no recognizable tender fields at all.";
 const CLIENT_NAME_PREFIX = "Incoming Tenders Test Client";
 
@@ -135,7 +136,7 @@ describe("incoming-tenders ingestion (integration)", () => {
     const incomingDir = path.join(rootDir, businessCode, "incoming-tenders");
     await mkdir(incomingDir, { recursive: true });
     const filePath = path.join(incomingDir, "BID-fixture.PDF");
-    await writeFile(filePath, "fake pdf bytes — extractText is faked, content here is irrelevant");
+    await writeFile(filePath, MINIMAL_PDF); // extractText is faked; real magic bytes so the NIT upload accepts it
 
     await processIncomingTenderFile(
       rootDir,
@@ -158,6 +159,36 @@ describe("incoming-tenders ingestion (integration)", () => {
     // Source file moved into the tender's NIT folder, not left in incoming-tenders/.
     const remainingIncoming = await readdir(incomingDir);
     expect(remainingIncoming).toEqual([]);
+
+    // ...and attached as the tender's NIT document, without relying on the local-docs watcher.
+    const nitAttachments = await prisma.attachment.findMany({
+      where: { entityType: "Tender", entityId: tender!.id, documentType: "NIT" },
+    });
+    expect(nitAttachments.map((attachment) => attachment.originalName)).toEqual(["BID-fixture.PDF"]);
+  });
+
+  it("saves the AI-cleaned Terms & Notes once the background cleanup finishes", async () => {
+    const tenderNumber = `TND-${randomUUID().slice(0, 8)}`;
+    const clientName = `${CLIENT_NAME_PREFIX} ${randomUUID().slice(0, 8)}`;
+    const text = buildSailFixtureText(tenderNumber, clientName).replace(
+      "Sl No",
+      "Notice Inviting Tender (NIT) :\n1.#THE RATES QUOTED SHOULD BE F.O.R. DESTINATION BASIS.\n\nSl No",
+    );
+    const incomingDir = path.join(rootDir, businessCode, "incoming-tenders");
+    await mkdir(incomingDir, { recursive: true });
+    const filePath = path.join(incomingDir, "BID-notes.PDF");
+    await writeFile(filePath, MINIMAL_PDF);
+
+    const service = new TenderExtractionService(
+      organizationsRepository,
+      fakeGenerateJson,
+      async () => text,
+      async () => "## Section\nCleaned by AI",
+    );
+    await processIncomingTenderFile(rootDir, filePath, service);
+
+    const tender = await prisma.tender.findFirst({ where: { businessId, tenderNumber } });
+    expect(tender?.notes).toContain("Cleaned by AI");
   });
 
   it("leaves the file in place when no tenderNumber/submissionDate can be extracted", async () => {

@@ -79,7 +79,7 @@ async function reconcileFolders(rootDir: string): Promise<void> {
   logger.info(`Local docs sync: reconciled folders for ${tenders.length} tender(s) under ${rootDir}`);
 }
 
-async function importFile(rootDir: string, absolutePath: string): Promise<void> {
+export async function importFile(rootDir: string, absolutePath: string): Promise<void> {
   const relative = path.relative(rootDir, absolutePath);
   const segments = relative.split(path.sep);
   // A file dropped outside <businessCode>/tenders/<tenderFolder>/ has nothing

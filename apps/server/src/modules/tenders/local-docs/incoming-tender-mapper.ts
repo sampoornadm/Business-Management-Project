@@ -56,6 +56,7 @@ export function buildDraftTenderData(
     validityPeriodDays: fields.validityPeriodDays ?? null,
     description: fields.description ?? null,
     remarks: buildRemarksNote(fields),
+    notes: fields.notes ?? null,
     dealingOfficerName: fields.dealingOfficerName ?? null,
     dealingOfficerEmail: fields.dealingOfficerEmail ?? null,
     dealingOfficerPhone: fields.dealingOfficerPhone ?? null,

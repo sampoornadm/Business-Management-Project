@@ -119,6 +119,8 @@ const NOTES_JOB_TTL_MS = 10 * 60_000;
 
 interface NotesJob extends TenderNotesJobDto {
   expiresAt: number;
+  /** Settles when the cleanup finishes; for server-side callers with no client to poll. */
+  done?: Promise<void>;
 }
 
 // Narrower per-section counterpart to NOTES_PROMPT, used when parseIiscoNoteSections has already
@@ -374,7 +376,8 @@ export class TenderExtractionService {
       warnings: [],
       expiresAt: Date.now() + NOTES_JOB_TTL_MS,
     });
-    void this.runNotesCleanup(jobId, text, sections);
+    const done = this.runNotesCleanup(jobId, text, sections);
+    this.notesJobs.set(jobId, { ...this.notesJobs.get(jobId)!, done });
     return jobId;
   }
 
@@ -415,6 +418,12 @@ export class TenderExtractionService {
     if (!job) return undefined;
     const { status, completedSteps, totalSteps, notes, warnings } = job;
     return { status, completedSteps, totalSteps, notes, warnings };
+  }
+
+  /** Waits for a background notes cleanup — for callers like folder ingestion that have no UI polling. */
+  async waitForNotesJob(jobId: string): Promise<TenderNotesJobDto | undefined> {
+    await this.notesJobs.get(jobId)?.done;
+    return this.getNotesJob(jobId);
   }
 
   private sweepNotesJobs(): void {
