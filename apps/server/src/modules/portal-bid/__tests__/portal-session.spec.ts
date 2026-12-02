@@ -246,6 +246,40 @@ describe("PortalSession on the Conditions grid", { timeout: 90_000 }, () => {
     expect(rows[1]!.conditions.Price).toBe("3");
   });
 
+  it("finds a cell again when a re-render replaces it between finding and clicking it", async () => {
+    await session.readConditionRows();
+    // The next read of the grid's rows returns the rows as they were, while the grid has already been
+    // redrawn under new cell ids: the id it hands back is stale by the time it is clicked.
+    await page.evaluate(() => {
+      const original = Document.prototype.querySelectorAll;
+      let armed = true;
+      document.querySelectorAll = function (this: Document, selector: string) {
+        const result = original.call(this, selector);
+        if (armed && selector === "tr") {
+          armed = false;
+          (window as unknown as { render: () => void }).render();
+        }
+        return result;
+      } as typeof document.querySelectorAll;
+    });
+    await session.writeCondition("8880004", "Price", "2");
+    const rows = await session.readConditionRows();
+    expect(rows[4]!.conditions.Price).toBe("2");
+  });
+
+  it("types an amount again when a re-render swallows the keystrokes", async () => {
+    await session.readConditionRows();
+    // The grid is redrawn as soon as the clicked cell takes focus, so what is typed lands nowhere.
+    await page.evaluate(() => {
+      document.addEventListener("focusin", () => (window as unknown as { render: () => void }).render(), {
+        once: true,
+      });
+    });
+    await session.writeCondition("8880004", "Price", "2");
+    const rows = await session.readConditionRows();
+    expect(rows[4]!.conditions.Price).toBe("2");
+  });
+
   it("fills items below the window by scrolling down, then comes back up for an earlier one", async () => {
     await session.writeCondition("8880004", "IGST (Ded-ITC) %", "5");
     await session.writeCondition("5550001", "SGST (Ded-ITC) %", "6");

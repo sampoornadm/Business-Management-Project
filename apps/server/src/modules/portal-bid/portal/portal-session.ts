@@ -34,13 +34,19 @@ type GridView = {
 };
 type ConditionItem = { itemCode: string; itemNo: number; conditions: Record<string, { id: string; value: string }> };
 const hasConditions = (item: ConditionItem | undefined) => Object.keys(item?.conditions ?? {}).length > 0;
-const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// The grid may show a typed amount reformatted ("3" as "3.00", "1234.5" as "1,234.50").
+const sameAmount = (shown: string, typed: string) => {
+  const number = (text: string) => (text.trim() === "" ? NaN : Number(text.replace(/[,\s]/g, "")));
+  return shown.trim() === typed.trim() || number(shown) === number(typed);
+};
+const escapeRegExp =(text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const collapse = (text: string) => text.replace(/[\s\u00a0]+/g, " ").trim();
 const KEY_DELAY_MS = 8;
 const DOM_QUIET_MS = 150;
 const QUIET_CAP_MS = 3000;
 const CLICK_TIMEOUT_MS = 5000;
 const ATTEMPTS = 3;
+const STALE_CELL_CLICK_MS = 1500;
 // A grid of 100 rows per window and 12 rows per item stays well under these.
 const MAX_SCROLLS = 80;
 const MAX_SEEK_STEPS = 40;
@@ -319,6 +325,32 @@ export class PortalSession {
     if (!this.itemNos.has(itemCode)) await this.readConditionRows();
     const target = this.itemNos.get(itemCode);
     if (target === undefined) throw new Error(`item not found: ${itemCode}`);
+    // A re-render already on its way (the grid redraws a moment after it looks quiet) can replace the
+    // cell, under a new id, before the click (the click then waits for an id that never returns) or
+    // between the click and the keystrokes (they land nowhere and the old amount stays). Either way:
+    // find the cell again and retype, and only trust what the grid shows afterwards.
+    const kept = (items: ConditionItem[]) => {
+      const shown = items.find((i) => i.itemCode === itemCode)?.conditions[conditionType]?.value;
+      return shown !== undefined && sameAmount(shown, amount);
+    };
+    for (let attempt = 1; ; attempt += 1) {
+      const cellId = await this.seekCondition(itemCode, conditionType, target);
+      const last = attempt >= ATTEMPTS;
+      try {
+        await this.typeInto(cellId, amount, last ? CLICK_TIMEOUT_MS : STALE_CELL_CLICK_MS);
+      } catch (error) {
+        if (last) throw error;
+        this.trace(`cell for ${itemCode} ${conditionType} was replaced before the click; finding it again`);
+        continue;
+      }
+      if (kept(await this.pollItems(kept, 1500))) return;
+      if (last) throw new Error(`condition did not keep "${amount}": ${itemCode} ${conditionType}`);
+      this.trace(`${itemCode} ${conditionType} did not keep "${amount}"; typing it again`);
+    }
+  }
+
+  /** Scrolls (and expands) until the item's condition cell is in the rendered window; returns its id. */
+  private async seekCondition(itemCode: string, conditionType: string, target: number): Promise<string> {
     const hasCell = (items: ConditionItem[]) => Boolean(items.find((i) => i.itemCode === itemCode)?.conditions[conditionType]);
     // A previous edit may still be re-rendering the grid; give it a moment before moving anything.
     let items = await this.pollItems(hasCell, 1500);
@@ -350,8 +382,7 @@ export class PortalSession {
       }
       items = await this.pollItems(hasCell, 1500);
     }
-    const cell = items.find((row) => row.itemCode === itemCode)!.conditions[conditionType]!;
-    await this.typeInto(cell.id, amount);
+    return items.find((row) => row.itemCode === itemCode)!.conditions[conditionType]!.id;
   }
 
   /** Re-reads the grid until `done` holds or the timeout passes; returns the last reading. */
@@ -623,8 +654,8 @@ export class PortalSession {
     });
   }
 
-  private async typeInto(id: string, value: string): Promise<void> {
-    await this.frame.locator(`#${id}`).click({ timeout: CLICK_TIMEOUT_MS });
+  private async typeInto(id: string, value: string, clickTimeoutMs = CLICK_TIMEOUT_MS): Promise<void> {
+    await this.frame.locator(`#${id}`).click({ timeout: clickTimeoutMs });
     await this.page.keyboard.press("ControlOrMeta+A");
     await this.page.keyboard.type(value, { delay: KEY_DELAY_MS });
     await this.page.keyboard.press("Tab");
