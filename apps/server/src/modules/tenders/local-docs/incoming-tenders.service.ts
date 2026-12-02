@@ -15,7 +15,7 @@ import type { GenerateTextFn } from "../tender-extraction.service.js";
 import { TenderExtractionService } from "../tender-extraction.service.js";
 import { tendersRepository, tendersService } from "../tenders.module.js";
 
-import { getSystemUserId } from "./docs-watcher.service.js";
+import { getSystemUserId, importFile } from "./docs-watcher.service.js";
 import { ensureTenderFolders, expandHome, tenderFolderName } from "./folder-naming.js";
 import { buildDraftTenderData } from "./incoming-tender-mapper.js";
 
@@ -145,6 +145,14 @@ export async function processIncomingTenderFile(
     filename!,
   );
   await rename(absolutePath, nitPath);
+  // Attach it now rather than leaving it to the local-docs watcher: that watcher misses files
+  // renamed into a folder created moments earlier, and may not be enabled at all. Its sha256
+  // check makes a later watcher pickup of the same file a no-op.
+  await importFile(rootDir, nitPath).catch((error: unknown) => {
+    logger.warn(
+      `Incoming tenders: could not attach "${filename}" to tender ${tender.tenderNumber}: ${error instanceof Error ? error.message : error}`,
+    );
+  });
 
   await auditService.log({
     actorId: systemUserId,
@@ -155,6 +163,15 @@ export async function processIncomingTenderFile(
   });
 
   logger.info(`Incoming tenders: created tender ${tender.tenderNumber} from "${filename}"`);
+
+  // The New Tender page polls the AI notes cleanup and saves the result; nobody polls here, so
+  // wait for it and save it ourselves. The tender already carries the raw notes meanwhile.
+  if (result.notesJobId) {
+    const job = await extractionService.waitForNotesJob(result.notesJobId);
+    if (job?.notes && job.notes !== draft.notes) {
+      await tendersService.update(tender.id, { notes: job.notes }, systemUserId, { businessId: business.id });
+    }
+  }
 }
 
 // Adapts ollama.client's (prompt, model?, options?) to the service's own narrower (prompt,

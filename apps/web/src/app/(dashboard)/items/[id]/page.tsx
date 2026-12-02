@@ -36,6 +36,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 
+import { RateHistory } from "@/components/items/rate-history";
 import { useCategoryLeaves } from "@/hooks/use-categories";
 import { useClassifyItem, useItem, useRenameItem, useSetItemCategory } from "@/hooks/use-items";
 import { useAuthStore } from "@/lib/auth-store";
@@ -246,6 +247,15 @@ export default function ItemDetailPage() {
               </Button>
             </div>
           )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Rate history</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <RateHistory target={{ itemId: item.id }} />
         </CardContent>
       </Card>
 

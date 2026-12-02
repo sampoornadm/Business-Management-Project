@@ -4,6 +4,7 @@ import type {
   ApiResponse,
   ItemDetailDto,
   ItemListEntryDto,
+  ItemRateHistoryDto,
   ListItemsQuery,
   PaginatedResult,
   RenameItemInput,
@@ -24,6 +25,18 @@ export function useItems(query: ListItemsQuery) {
       const response = await apiClient.get<ApiResponse<PaginatedResult<ItemListEntryDto>>>("/items", {
         params: { ...rest, filters: filters && filters.length > 0 ? JSON.stringify(filters) : undefined },
       });
+      return unwrap(response.data);
+    },
+  });
+}
+
+export type RateHistoryTarget = { itemId: string } | { boqItemId: string };
+
+export function useItemRateHistory(target: RateHistoryTarget) {
+  return useQuery({
+    queryKey: ["items", "rate-history", target],
+    queryFn: async () => {
+      const response = await apiClient.get<ApiResponse<ItemRateHistoryDto>>("/items/rate-history", { params: target });
       return unwrap(response.data);
     },
   });

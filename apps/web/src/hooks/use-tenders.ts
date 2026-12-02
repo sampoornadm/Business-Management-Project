@@ -87,7 +87,8 @@ export function useTenderNotesJob(jobId: string | undefined) {
       );
       return unwrap(response.data);
     },
-    refetchInterval: (query) => (query.state.data?.status === "ready" ? false : 2000),
+    // Also stop on error: an expired or restarted-server job 404s forever.
+    refetchInterval: (query) => (query.state.status === "error" || query.state.data?.status === "ready" ? false : 2000),
     // A cleanup that outlives the page is simply abandoned — nothing is persisted either way.
     retry: false,
     gcTime: 0,

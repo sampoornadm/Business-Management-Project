@@ -34,7 +34,7 @@ import {
   type IndiaState,
 } from "@bmp/ui";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 
@@ -176,6 +176,8 @@ export interface TenderFormProps {
    *  runs as a background job — see useTenderNotesJob). Set through a prop rather than a remount
    *  so the rest of the user's in-progress edits survive. */
   notesOverride?: string;
+  /** Shown above the Terms & Notes box, e.g. the AI cleanup's progress bar. */
+  notesStatus?: ReactNode;
 }
 
 export function TenderForm({
@@ -186,6 +188,7 @@ export function TenderForm({
   suggestedClientName,
   kind = "TENDER",
   notesOverride,
+  notesStatus,
 }: TenderFormProps) {
   const organizationsQuery = useOrganizations({ pageSize: 100 });
 
@@ -196,8 +199,12 @@ export function TenderForm({
   const watchedState = form.watch("state");
 
   useEffect(() => {
-    // Only when it actually arrives — an undefined override must never blank the field.
-    if (notesOverride !== undefined) form.setValue("notes", notesOverride);
+    // Only when it actually arrives — an undefined override must never blank the field, and the
+    // cleaned text must never replace notes the user edited while it was being prepared.
+    if (notesOverride === undefined) return;
+    if ((form.getValues("notes") ?? "") !== (defaultValues?.notes ?? "")) return;
+    form.setValue("notes", notesOverride);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- defaultValues is fixed for this mount (see key in the parent)
   }, [notesOverride, form]);
 
   return (
@@ -637,7 +644,8 @@ export function TenderForm({
           <CardHeader>
             <CardTitle className="text-base">Terms &amp; Notes</CardTitle>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-3">
+            {notesStatus}
             <FormField
               control={form.control}
               name="notes"

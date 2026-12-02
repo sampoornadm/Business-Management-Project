@@ -4,6 +4,8 @@ import type {
   FilterCondition,
   ItemDetailDto,
   ItemListEntryDto,
+  ItemRateHistoryDto,
+  ItemRatePointDto,
   ItemSortField,
   PaginatedResult,
 } from "@bmp/types";
@@ -35,9 +37,12 @@ import {
 } from "./items.helpers.js";
 import { aggregateQuotes, sortItemEntries, toItemDetailDto, toItemListEntryDto } from "./items.mapper.js";
 import type {
+
   IItemsRepository,
   ItemForClassify,
   ItemRow,
+  BoqLineForHistory,
+  StatementRateRow,
 } from "./items.repository.js";
 
 /** How many already-classified items ground the classifier prompt. */
@@ -59,6 +64,26 @@ export interface ItemListFilters {
   filters?: FilterCondition[];
   sortBy?: ItemSortField;
   sortDir?: "asc" | "desc";
+}
+
+/**
+ * Comparative statement rows for one item: matched by the tender line they were read against (name or RFQ
+ * link), then widened to every row carrying one of those client item codes — the same code means
+ * the same item across tenders.
+ * ponytail: filters all of the business's statement rows in memory; push down to SQL if
+ * comparative statements ever reach tens of thousands of lines.
+ */
+function matchStatementRows(
+  rows: StatementRateRow[],
+  target: { itemId: string | null; name: string; itemCode: string | null },
+): StatementRateRow[] {
+  const isSameLine = (row: StatementRateRow): boolean =>
+    row.boqItem !== null &&
+    (deriveCanonicalName(null, row.boqItem.description) === target.name ||
+      (target.itemId !== null && row.boqItem.rfqItems.some((rfqItem) => rfqItem.itemId === target.itemId)));
+  const codes = new Set(rows.filter(isSameLine).map((row) => row.itemCode));
+  if (target.itemCode) codes.add(target.itemCode);
+  return rows.filter((row) => isSameLine(row) || codes.has(row.itemCode));
 }
 
 export class ItemsService {
@@ -170,6 +195,72 @@ export class ItemsService {
     const rates = await this.ratesRepository.findByItem(id, businessId);
     const pathMap = await this.categoriesService.getPathMap();
     return toItemDetailDto(item, rates, item.categoryId ? pathMap.get(item.categoryId) ?? null : null);
+  }
+
+  /**
+   * Every rate seen for an item, for the history chart. Asked for by item, or by tender line: a line
+   * finds its item through its RFQ link (survives renames), else by the same exact-name rule that
+   * creates items.
+   */
+  async getRateHistory(
+    target: { itemId?: string; boqItemId?: string },
+    businessId: string,
+    includeCompetitors: boolean,
+  ): Promise<ItemRateHistoryDto> {
+    let itemId = target.itemId ?? null;
+    let line: BoqLineForHistory | null = null;
+    if (target.boqItemId) {
+      line = await this.itemsRepository.findBoqLine(target.boqItemId, businessId);
+      if (!line) throw new NotFoundError("Tender line not found");
+      itemId =
+        line.rfqItems.find((rfqItem) => rfqItem.itemId)?.itemId ??
+        (await this.itemsRepository.findByCanonicalName(businessId, deriveCanonicalName(null, line.description)))?.id ??
+        null;
+    }
+
+    const item = itemId ? await this.getItemOrThrow(itemId, businessId) : null;
+    const name = item?.canonicalName ?? deriveCanonicalName(null, line!.description);
+
+    const ownAndVendor: ItemRatePointDto[] = item
+      ? (await this.ratesRepository.findByItem(item.id, businessId)).map((row) => ({
+          source: row.kind,
+          rate: row.rate,
+          date: row.effectiveDate.toISOString(),
+          unit: row.unit,
+          party: row.kind === "VENDOR" ? (row.vendor?.name ?? null) : null,
+          tenderId: row.sourceTenderId,
+          tenderNumber: row.tenderNumber,
+        }))
+      : [];
+
+    // Comparative statements are competitor data, so our own bid read from one is gated with them.
+    const statementRows = includeCompetitors
+      ? matchStatementRows(await this.itemsRepository.findStatementRateRows(businessId), {
+          itemId: item?.id ?? null,
+          name,
+          itemCode: line?.itemCode ?? null,
+        })
+      : [];
+    // A tender whose own rate was saved at submission already has it: don't count our bid twice.
+    const tendersWithOwnRate = new Set(ownAndVendor.filter((p) => p.source === "OWN").map((p) => p.tenderId));
+    const fromStatements = statementRows
+      .filter((row) => !(row.bid.isUs && tendersWithOwnRate.has(row.bid.statement.tender.id)))
+      .map((row): ItemRatePointDto => ({
+        source: row.bid.isUs ? "OWN" : "COMPETITOR",
+        rate: row.basicRate,
+        date: row.bid.statement.openedAt.toISOString(),
+        unit: row.unit,
+        party: row.bid.isUs ? null : row.bid.competitor.name,
+        tenderId: row.bid.statement.tender.id,
+        tenderNumber: row.bid.statement.tender.tenderNumber,
+      }));
+
+    return {
+      itemId: item?.id ?? null,
+      name,
+      unit: item?.unit ?? line?.unit ?? null,
+      points: [...ownAndVendor, ...fromStatements].sort((a, b) => a.date.localeCompare(b.date)),
+    };
   }
 
   /** Confirm or override an item's category. A human touch clears the AI confidence. */

@@ -27,6 +27,11 @@ export const listItemsQuerySchema = z.object({
 });
 export type ListItemsQueryParsed = z.infer<typeof listItemsQuerySchema>;
 
+export const rateHistoryQuerySchema = z
+  .object({ itemId: z.string().uuid().optional(), boqItemId: z.string().uuid().optional() })
+  .refine((query) => Boolean(query.itemId) !== Boolean(query.boqItemId), "Pass exactly one of itemId or boqItemId");
+export type RateHistoryQueryParsed = z.infer<typeof rateHistoryQuerySchema>;
+
 export const exportItemsQuerySchema = listItemsQuerySchema.extend({
   format: z.enum(["csv", "xlsx"]),
   scope: z.enum(["view", "all"]),

@@ -1,5 +1,6 @@
 import { sendSuccess } from "../../core/response/ApiResponse.js";
 import { asyncHandler } from "../../shared/middleware/asyncHandler.js";
+import { roleHasPermission } from "../../shared/middleware/requirePermission.middleware.js";
 import { resolvePagination } from "../../shared/utils/pagination.js";
 import { exportTableToCsv, exportTableToXlsx } from "../../shared/utils/table-export.js";
 
@@ -9,6 +10,7 @@ import type {
   ClassifyBatchQuery,
   ExportItemsQueryParsed,
   ListItemsQueryParsed,
+  RateHistoryQueryParsed,
   RenameItemBody,
   UpdateItemCategoryBody,
 } from "./items.validation.js";
@@ -62,6 +64,15 @@ export class ItemsController {
     res.setHeader("Content-Type", "text/csv");
     res.setHeader("Content-Disposition", `attachment; filename="items-export-${date}.csv"`);
     res.send(buffer);
+  });
+
+  rateHistory = asyncHandler(async (req, res) => {
+    const history = await this.itemsService.getRateHistory(
+      req.query as unknown as RateHistoryQueryParsed,
+      req.user!.businessId,
+      await roleHasPermission(req.user!.roleId, "competitors:read"),
+    );
+    sendSuccess(res, history, "Rate history retrieved");
   });
 
   getById = asyncHandler(async (req, res) => {

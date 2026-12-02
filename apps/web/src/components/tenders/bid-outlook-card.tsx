@@ -30,6 +30,17 @@ export function BidOutlookCard({
   stats: TenderDashboardStatsDto | undefined;
   isLoading: boolean;
 }) {
+  // A failed request has no stats and isn't loading: say so instead of showing a skeleton forever.
+  if (!isLoading && !stats) {
+    return (
+      <Card>
+        <CardContent className="p-6 text-sm text-muted-foreground">
+          Could not load tender figures. Refresh the page to try again.
+        </CardContent>
+      </Card>
+    );
+  }
+
   if (isLoading || !stats) {
     return (
       <Card>

@@ -681,6 +681,33 @@ describe("TenderExtractionService notes budget", () => {
     await drainJob(service, result.notesJobId);
   });
 
+  it("reports how many sections have been cleaned while the job is still running", async () => {
+    const releases: Array<() => void> = [];
+    const service = new TenderExtractionService(
+      organizationsRepository,
+      generateJson,
+      extractText,
+      () => new Promise<string>((resolve) => releases.push(() => resolve("cleaned"))),
+      { notesBudgetMs: 60_000 },
+    );
+    const nextCall = async (index: number) => {
+      while (!releases[index]) await new Promise((resolve) => setTimeout(resolve, 1));
+      return releases[index]!;
+    };
+
+    const { notesJobId } = await service.extractFromDocument(Buffer.from("%PDF-fake"), "application/pdf", {
+      aiNotesEnabled: true,
+    });
+    expect(service.getNotesJob(notesJobId!)).toMatchObject({ completedSteps: 0, totalSteps: 2 });
+
+    (await nextCall(0))();
+    const second = await nextCall(1);
+    expect(service.getNotesJob(notesJobId!)).toMatchObject({ status: "pending", completedSteps: 1 });
+
+    second();
+    expect(await drainJob(service, notesJobId)).toMatchObject({ completedSteps: 2, totalSteps: 2 });
+  });
+
   it("stops calling the LLM once the notes budget is spent, and still returns notes", async () => {
     // The budget no longer has an HTTP deadline to meet, but it still has to stop a wedged job
     // from pinning Ollama indefinitely — and it bounds the whole job, not just when the next call
