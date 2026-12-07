@@ -6,6 +6,7 @@ import { startDocumentIndexingWorker } from "./infra/queue/workers/document-inde
 import { startEmailWorker } from "./infra/queue/workers/email.worker.js";
 import { startHsnSacRefreshWorker } from "./infra/queue/workers/hsn-sac-refresh.worker.js";
 import { startTenderReminderWorker } from "./infra/queue/workers/tender-reminder.worker.js";
+import { redis } from "./infra/redis/client.js";
 import { startLocalDocsWatcher } from "./modules/tenders/local-docs/docs-watcher.service.js";
 import { startIncomingTendersWatcher } from "./modules/tenders/local-docs/incoming-tenders.service.js";
 import { logger } from "./shared/logger/logger.js";
@@ -23,16 +24,17 @@ const incomingTendersWatcher = env.INCOMING_TENDERS_INGESTION_ENABLED
 const aiEnrichmentWorker = env.AI_ENRICHMENT_ENABLED ? startAiEnrichmentWorker() : undefined;
 const documentIndexingWorker = env.DOCUMENT_INDEXING_ENABLED ? startDocumentIndexingWorker() : undefined;
 
-// Upgrading BullMQ to v6 removes legacy repeatable jobs (`add(..., { repeat })`), which v6 no
-// longer manages, so delete any left in Redis by older builds before registering the schedulers
-// below. Each scheduler's key is its job name; a legacy entry's key is a hash (or, from older v5
-// builds, `name:jobId:endDate:tz:pattern`), so `key !== name` finds exactly the legacy ones.
-// Without this the legacy entry keeps firing next to its scheduler and every reminder runs twice.
-// ponytail: remove this cleanup in the v6 upgrade (getRepeatableJobs is gone there), only after
-// every environment's worker has booted once with it.
+// BullMQ v6 no longer runs legacy repeatable jobs (`add(..., { repeat })`) and `getJobSchedulers()`
+// throws on one, so delete any an older build left in Redis before registering the schedulers
+// below. Legacy entries share the queue's `repeat` sorted set with job schedulers; anything there
+// that is not one of our scheduler ids is legacy. Without this an un-migrated environment keeps a
+// stale entry next to its scheduler. `removeJobScheduler` also drops the entry's next delayed job
+// when its id follows the scheduler format; an older-format legacy entry may still fire once.
+// ponytail: drop this once every environment's worker has booted on v6.
+const SCHEDULER_IDS = new Set(["check-deadlines", "check-hourly-deadlines", "refresh"]);
 for (const queue of [tenderReminderQueue, hsnSacRefreshQueue]) {
-  for (const job of await queue.getRepeatableJobs()) {
-    if (job.key !== job.name) await queue.removeRepeatableByKey(job.key);
+  for (const key of await redis.zrange(queue.toKey("repeat"), 0, -1)) {
+    if (!SCHEDULER_IDS.has(key)) await queue.removeJobScheduler(key);
   }
 }
 
