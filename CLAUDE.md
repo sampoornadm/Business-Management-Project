@@ -84,7 +84,11 @@ hover tooltip. Anything that deletes asks first (`AlertDialog` in headers, `conf
 a hand-rolled `<h1>`. Page-level loading is `<PageSkeleton />`. A status is `<StatusBadge status>`
 (`apps/web/src/components/status-badge.tsx` — the one status→colour map; add new statuses there) and
 any other stored code shown to a person goes through `humanize()`. Money is `formatMoney()` (₹,
-lakh/crore grouping, two decimals); counts/quantities are not money. "Are you sure?" is
+lakh/crore grouping, two decimals; `{ whole: true }` drops paise on headline KPI tiles only); counts/
+quantities are not money. Charts: `ChartCard` (`@bmp/ui`) for the frame + loading/empty state, and
+`CHART_COLORS`/`CHART_AXIS_TICK`/`CHART_TOOLTIP`/`CHART_CURSOR` (`apps/web/src/lib/chart-colors.ts`) plus
+`formatMoneyTick` for money axes — no per-file tick/tooltip styles or raw `hsl(var(--…))`. "No value" is
+`EMPTY_VALUE`, never a literal dash or a fake 0/0%. "Are you sure?" is
 `await confirmAction({...})` (host mounted in the root layout), never `window.confirm`. Dialog
 footers carry a `DialogClose` Cancel before the submit button. In-progress labels use the ellipsis
 character ("Saving…"), not three dots.

@@ -6,6 +6,7 @@ import {
   CardHeader,
   CardTitle,
   DeadlineProgress,
+  EMPTY_VALUE,
   formatDate,
   formatMoney,
   KpiGrid,
@@ -44,8 +45,9 @@ function overdueLabel(dueDate: string): string {
   return `${-days} day${days === -1 ? "" : "s"} overdue`;
 }
 
-function percent(part: number, whole: number): number {
-  return whole > 0 ? Math.round((part / whole) * 100) : 0;
+/** null when there is nothing to divide by: "0% received" of nothing ordered would be a false claim. */
+function percent(part: number, whole: number): number | null {
+  return whole > 0 ? Math.round((part / whole) * 100) : null;
 }
 
 export default function ProjectDetailPage() {
@@ -98,7 +100,7 @@ export default function ProjectDetailPage() {
       <KpiGrid className="lg:grid-cols-4">
         <StatCard
           label="Client PO value"
-          value={clientPos?.orders.length ? formatMoney(clientValue) : "No PO yet"}
+          value={clientPos?.orders.length ? formatMoney(clientValue, { whole: true }) : "No PO yet"}
           isLoading={clientPosQuery.isLoading}
           hint={
             clientPos?.orders.length
@@ -108,26 +110,26 @@ export default function ProjectDetailPage() {
         />
         <StatCard
           label="Ordered from vendors"
-          value={formatMoney(procured)}
+          value={formatMoney(procured, { whole: true })}
           isLoading={overviewQuery.isLoading}
           hint={`${overview?.vendorPurchaseOrders.length ?? 0} vendor PO${overview?.vendorPurchaseOrders.length === 1 ? "" : "s"}`}
         />
         <StatCard
           label="Received from vendors"
-          value={`${receivedPercent}%`}
+          value={receivedPercent === null ? EMPTY_VALUE : `${receivedPercent}%`}
           isLoading={overviewQuery.isLoading}
           hint={
             <span className="block space-y-1">
               <span className="block h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden="true">
-                <span className="block h-full bg-success" style={{ width: `${receivedPercent}%` }} />
+                <span className="block h-full bg-success" style={{ width: `${receivedPercent ?? 0}%` }} />
               </span>
-              <span className="block">{formatMoney(received)} received</span>
+              <span className="block">{formatMoney(received, { whole: true })} received</span>
             </span>
           }
         />
         <StatCard
           label="Planned margin"
-          value={clientPos?.orders.length ? formatMoney(clientValue - procured) : "–"}
+          value={clientPos?.orders.length ? formatMoney(clientValue - procured, { whole: true }) : EMPTY_VALUE}
           isLoading={clientPosQuery.isLoading || overviewQuery.isLoading}
           hint="Client PO value minus vendor POs, before freight and other costs"
         />

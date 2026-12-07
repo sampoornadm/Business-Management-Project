@@ -6,6 +6,7 @@ import {
   Button,
   confirmAction,
   EmptyState,
+  EMPTY_VALUE,
   formatDate,
   formatMoney,
   PageHeader,
@@ -79,7 +80,7 @@ function ItemRates({ item, isSelf, defaultOpen }: { item: CompetitorItemDto; isS
                   </TableCell>
                   <TableCell>{formatDate(rate.openedAt)}</TableCell>
                   <TableCell className="text-right tabular-nums">
-                    {rate.quantity === null ? "—" : rate.quantity.toLocaleString("en-IN")}
+                    {rate.quantity === null ? EMPTY_VALUE : rate.quantity.toLocaleString("en-IN")}
                     {rate.quantity !== null && item.unit ? ` ${item.unit}` : ""}
                   </TableCell>
                   <TableCell className="text-right tabular-nums">{formatMoney(rate.basicRate)}</TableCell>

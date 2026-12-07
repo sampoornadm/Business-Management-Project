@@ -1,7 +1,6 @@
 "use client";
 
-import { Card, CardContent, CardHeader, CardTitle, cn, formatMoney, Skeleton } from "@bmp/ui";
-import type { ReactNode } from "react";
+import { ChartCard, EMPTY_VALUE, formatMoney } from "@bmp/ui";
 import {
   Bar,
   BarChart,
@@ -17,67 +16,11 @@ import {
 } from "recharts";
 
 import { useCashBook, useExpenses, useFinanceSummary, useInvoices } from "@/hooks/use-finance";
-import { CHART_COLORS } from "@/lib/chart-colors";
-import { buildCashFlowMonths, formatCompact, sumExpensesByCategory, sumInvoicesByStatus } from "@/lib/finance-charts";
+import { CHART_AXIS_TICK, CHART_COLORS, CHART_CURSOR, CHART_HEIGHT, CHART_TOOLTIP } from "@/lib/chart-colors";
+import { buildCashFlowMonths, formatMoneyTick, sumExpensesByCategory, sumInvoicesByStatus } from "@/lib/finance-charts";
 
-const axisTick = {
-  fontSize: 11,
-  fill: "hsl(var(--muted-foreground))",
-} as const;
-const tooltipStyle = {
-  contentStyle: {
-    backgroundColor: "hsl(var(--popover))",
-    borderColor: "hsl(var(--border))",
-    color: "hsl(var(--popover-foreground))",
-    fontSize: 12,
-    borderRadius: 6,
-  },
-} as const;
-const CHART_HEIGHT = 260;
 const money = (value: number): string => formatMoney(value);
 const truncateLabel = (value: string): string => (value.length > 16 ? `${value.slice(0, 15)}…` : value);
-
-function ChartCard({
-  title,
-  caption,
-  className,
-  loading,
-  empty,
-  emptyText,
-  children,
-}: {
-  title: string;
-  caption?: string | null;
-  className?: string;
-  loading: boolean;
-  empty: boolean;
-  emptyText: string;
-  children: ReactNode;
-}) {
-  return (
-    // min-w-0: a ResponsiveContainer inside a grid track otherwise refuses to shrink with the window.
-    <Card className={cn("min-w-0", className)}>
-      <CardHeader className="pb-2">
-        <CardTitle className="text-sm font-medium">{title}</CardTitle>
-        {caption && <p className="text-xs text-muted-foreground">{caption}</p>}
-      </CardHeader>
-      <CardContent>
-        {loading ? (
-          <Skeleton className="w-full" style={{ height: CHART_HEIGHT }} />
-        ) : empty ? (
-          <p
-            className="flex items-center justify-center text-sm text-muted-foreground"
-            style={{ height: CHART_HEIGHT }}
-          >
-            {emptyText}
-          </p>
-        ) : (
-          children
-        )}
-      </CardContent>
-    </Card>
-  );
-}
 
 const sampleCaption = (label: string, shown: number, total: number): string | null =>
   total > shown ? `Based on the latest ${shown} of ${total} ${label}` : null;
@@ -110,12 +53,12 @@ export function FinanceCharts() {
         <ResponsiveContainer width="100%" height={CHART_HEIGHT}>
           <ComposedChart data={months} margin={{ top: 4, right: 8, left: 0, bottom: 4 }}>
             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={CHART_COLORS.border} />
-            <XAxis dataKey="label" tick={axisTick} />
-            <YAxis tick={axisTick} width={48} tickFormatter={formatCompact} />
+            <XAxis dataKey="label" tick={CHART_AXIS_TICK} />
+            <YAxis tick={CHART_AXIS_TICK} width={56} tickFormatter={formatMoneyTick} />
             <Tooltip
-              cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }}
+              cursor={CHART_CURSOR}
               formatter={(value: number, name: string) => [money(value), name]}
-              {...tooltipStyle}
+              {...CHART_TOOLTIP}
             />
             <Legend wrapperStyle={{ fontSize: 12 }} />
             <Bar dataKey="received" name="Received" fill={CHART_COLORS.primary} radius={[3, 3, 0, 0]} maxBarSize={28} />
@@ -126,7 +69,7 @@ export function FinanceCharts() {
               dataKey="net"
               name="Net"
               type="monotone"
-              stroke="hsl(var(--foreground))"
+              stroke={CHART_COLORS.foreground}
               strokeWidth={2}
               strokeDasharray="4 3"
               dot={{ r: 3 }}
@@ -145,12 +88,12 @@ export function FinanceCharts() {
         <ResponsiveContainer width="100%" height={CHART_HEIGHT}>
           <BarChart data={banks} layout="vertical" margin={{ top: 4, right: 16, left: 0, bottom: 4 }}>
             <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke={CHART_COLORS.border} />
-            <XAxis type="number" tick={axisTick} tickFormatter={formatCompact} />
-            <YAxis type="category" dataKey="name" tick={axisTick} width={112} tickFormatter={truncateLabel} />
+            <XAxis type="number" tick={CHART_AXIS_TICK} tickFormatter={formatMoneyTick} />
+            <YAxis type="category" dataKey="name" tick={CHART_AXIS_TICK} width={112} tickFormatter={truncateLabel} />
             <Tooltip
-              cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }}
+              cursor={CHART_CURSOR}
               formatter={(value: number) => [money(value), "Balance"]}
-              {...tooltipStyle}
+              {...CHART_TOOLTIP}
             />
             <Bar dataKey="balance" radius={[0, 3, 3, 0]} maxBarSize={28}>
               {banks.map((bank) => (
@@ -201,7 +144,7 @@ export function FinanceCharts() {
                   {slice.label} <span className="text-muted-foreground">({slice.count})</span>
                 </span>
                 <span className="shrink-0 tabular-nums text-muted-foreground">
-                  {invoiceTotal > 0 ? `${Math.round((slice.amount / invoiceTotal) * 100)}%` : "-"}
+                  {invoiceTotal > 0 ? `${Math.round((slice.amount / invoiceTotal) * 100)}%` : EMPTY_VALUE}
                 </span>
               </li>
             ))}
@@ -223,12 +166,12 @@ export function FinanceCharts() {
         <ResponsiveContainer width="100%" height={CHART_HEIGHT}>
           <BarChart data={expenseBars} layout="vertical" margin={{ top: 4, right: 16, left: 0, bottom: 4 }}>
             <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke={CHART_COLORS.border} />
-            <XAxis type="number" tick={axisTick} tickFormatter={formatCompact} />
-            <YAxis type="category" dataKey="label" tick={axisTick} width={80} />
+            <XAxis type="number" tick={CHART_AXIS_TICK} tickFormatter={formatMoneyTick} />
+            <YAxis type="category" dataKey="label" tick={CHART_AXIS_TICK} width={80} />
             <Tooltip
-              cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }}
+              cursor={CHART_CURSOR}
               formatter={(value: number, name: string) => [money(value), name]}
-              {...tooltipStyle}
+              {...CHART_TOOLTIP}
             />
             <Legend wrapperStyle={{ fontSize: 12 }} />
             <Bar dataKey="paid" name="Paid" stackId="expense" fill={CHART_COLORS.success} maxBarSize={28} />
@@ -236,7 +179,7 @@ export function FinanceCharts() {
               dataKey="outstanding"
               name="Still owed"
               stackId="expense"
-              fill="hsl(var(--signal))"
+              fill={CHART_COLORS.signal}
               radius={[0, 3, 3, 0]}
               maxBarSize={28}
             />
