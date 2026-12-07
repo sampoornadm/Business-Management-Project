@@ -2,9 +2,15 @@ import { randomUUID } from "node:crypto";
 
 import type { NextFunction, Request, Response } from "express";
 
-declare module "express-serve-static-core" {
-  interface Request {
-    id: string;
+// Global `Express.Request` (merged into express's Request by @types/express), not a
+// `declare module "express-serve-static-core"` augmentation: that package is only a transitive
+// dependency under pnpm, so augmenting it by name stops resolving with @types/express 5.
+declare global {
+  // eslint-disable-next-line @typescript-eslint/no-namespace
+  namespace Express {
+    interface Request {
+      id: string;
+    }
   }
 }
 

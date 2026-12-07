@@ -22,6 +22,16 @@ export function createApp(): Express {
 
   app.disable("x-powered-by");
   app.set("trust proxy", 1);
+  // Express 5 defaults to the "simple" (node:querystring) parser; keep qs so `a[]=1&a[]=2` and
+  // `a[b]=c` (what axios sends) still parse to arrays/objects as they did on Express 4.
+  app.set("query parser", "extended");
+  // Express 5 makes `req.query` a getter that re-parses the URL on every read, so writes to it
+  // vanish (hpp's de-duplication) or throw in strict mode (`validate(schema, "query")` storing the
+  // parsed result). Pin it as a plain own property once, as Express 4 had it.
+  app.use((req, _res, next) => {
+    Object.defineProperty(req, "query", { value: req.query, writable: true, configurable: true, enumerable: true });
+    next();
+  });
 
   const hstsOption = isProduction ? { maxAge: 15552000, includeSubDomains: true, preload: true } : false;
   const docsPath = `${env.API_BASE_PATH}/docs`;
