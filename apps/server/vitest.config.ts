@@ -21,9 +21,11 @@ export default defineConfig({
       ],
       // Floors set just below the suite's actual coverage (71/79/64/71 as of Phase 8) so CI
       // catches real regressions without blocking on an arbitrary aspirational number.
+      // Branches re-baselined for vitest 5: its v8 coverage also counts `??`/`?.`/default-value
+      // branches, so the same suite measures 68% where vitest 2 said 86%.
       thresholds: {
         statements: 65,
-        branches: 75,
+        branches: 65,
         functions: 60,
         lines: 65,
       },
