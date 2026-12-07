@@ -16,11 +16,14 @@ export default defineConfig({
       // near-zero global number.
       include: ["src/lib/**/*.ts"],
       exclude: ["src/lib/axios.ts", "src/lib/auth-store.ts", "src/lib/env.ts", "src/lib/query-client.ts"],
+      // Re-baselined for vitest 5 (was 90/75/90/90): its v8 coverage counts untested files under
+      // `include` and more branch kinds, so the same suite measures 83/74/78/85 where vitest 2 said
+      // 94/96/93/94. Floors sit just below the new numbers to keep catching regressions.
       thresholds: {
-        statements: 90,
-        branches: 75,
-        functions: 90,
-        lines: 90,
+        statements: 80,
+        branches: 70,
+        functions: 75,
+        lines: 80,
       },
     },
   },
