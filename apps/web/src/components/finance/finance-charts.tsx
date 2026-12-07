@@ -57,7 +57,7 @@ export function FinanceCharts() {
             <YAxis tick={CHART_AXIS_TICK} width={56} tickFormatter={formatMoneyTick} />
             <Tooltip
               cursor={CHART_CURSOR}
-              formatter={(value: number, name: string) => [money(value), name]}
+              formatter={(value, name) => [money(Number(value)), name]}
               {...CHART_TOOLTIP}
             />
             <Legend wrapperStyle={{ fontSize: 12 }} />
@@ -92,7 +92,7 @@ export function FinanceCharts() {
             <YAxis type="category" dataKey="name" tick={CHART_AXIS_TICK} width={112} tickFormatter={truncateLabel} />
             <Tooltip
               cursor={CHART_CURSOR}
-              formatter={(value: number) => [money(value), "Balance"]}
+              formatter={(value) => [money(Number(value)), "Balance"]}
               {...CHART_TOOLTIP}
             />
             <Bar dataKey="balance" radius={[0, 3, 3, 0]} maxBarSize={28}>
@@ -170,7 +170,7 @@ export function FinanceCharts() {
             <YAxis type="category" dataKey="label" tick={CHART_AXIS_TICK} width={80} />
             <Tooltip
               cursor={CHART_CURSOR}
-              formatter={(value: number, name: string) => [money(value), name]}
+              formatter={(value, name) => [money(Number(value)), name]}
               {...CHART_TOOLTIP}
             />
             <Legend wrapperStyle={{ fontSize: 12 }} />
