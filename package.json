@@ -33,7 +33,6 @@
   },
   "pnpm": {
     "overrides": {
-      "ioredis": "5.11.1",
       "@types/express": "^5.0.6"
     }
   }
