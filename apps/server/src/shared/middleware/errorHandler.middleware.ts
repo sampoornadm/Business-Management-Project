@@ -7,6 +7,24 @@ import { AppError } from "../../core/errors/AppError.js";
 import { BadRequestError, ConflictError, NotFoundError, UnprocessableEntityError } from "../../core/errors/HttpErrors.js";
 import { logger } from "../logger/logger.js";
 
+/**
+ * The column(s) behind a unique violation. Prisma's own engine put them in `meta.target`; with the
+ * Prisma 7 pg driver adapter only the constraint name arrives (`users_email_key`), so the column
+ * part is recovered from it by stripping the table prefix and `_key` suffix.
+ */
+export function uniqueViolationTarget(meta: Record<string, unknown> | undefined): string {
+  if (Array.isArray(meta?.target)) return meta.target.join(", ");
+  const cause = (meta?.driverAdapterError as { cause?: { table?: string; constraint?: { fields?: string[]; index?: string } } })
+    ?.cause;
+  if (cause?.constraint?.fields?.length) return cause.constraint.fields.join(", ");
+  const index = cause?.constraint?.index;
+  if (index) {
+    const tablePrefix = cause.table ? `${cause.table}_` : "";
+    return index.replace(tablePrefix, "").replace(/_key$/, "").replaceAll("_", ", ");
+  }
+  return "field";
+}
+
 function toAppError(err: unknown): AppError {
   if (err instanceof AppError) return err;
 
@@ -23,7 +41,7 @@ function toAppError(err: unknown): AppError {
 
   if (err instanceof Prisma.PrismaClientKnownRequestError) {
     if (err.code === "P2002") {
-      const target = Array.isArray(err.meta?.target) ? err.meta.target.join(", ") : "field";
+      const target = uniqueViolationTarget(err.meta);
       return new ConflictError(`A record with this ${target} already exists`);
     }
     if (err.code === "P2025") {

@@ -287,6 +287,13 @@ receiving status.
   the static matrix while the server's `requirePermission` middleware reads the DB-backed
   `RolePermission` rows — until the seed runs, the two can disagree: a role sees the nav link but
   the route 403s, which looks like a broken feature rather than an unseeded environment.
+- Prisma 7: the connection URL lives in `packages/database/prisma.config.ts` (not `schema.prisma`),
+  Prisma no longer loads `.env` itself (the root `db:*` scripts wrap it in `dotenv -e .env`), and
+  `PrismaClient` talks to Postgres through `@prisma/adapter-pg` — so any new `new PrismaClient(...)`
+  needs `{ adapter: new PrismaPg({ connectionString }) }`. The generated client imports
+  `@prisma/client-runtime-utils`, kept as a direct dependency of `@bmp/database` because pnpm doesn't
+  hoist it. Unique-violation (P2002) errors carry the constraint name, not `meta.target` —
+  `errorHandler.middleware.ts#uniqueViolationTarget` reads both.
 - `packages/database/generated/client` (gitignored, `prisma generate` output) can go stale after a
   new model is added to `schema.prisma` and migrated — the DB table exists, `schema.prisma` has the
   model, but the generated client's `PrismaClient` instance simply has no delegate for it
