@@ -7,11 +7,12 @@ import {
   ROLE_PERMISSION_MATRIX,
   WILDCARD_PERMISSION,
 } from "@bmp/types";
+import { PrismaPg } from "@prisma/adapter-pg";
 import bcrypt from "bcrypt";
 
 import { PrismaClient } from "../generated/client/index.js";
 
-const prisma = new PrismaClient();
+const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }) });
 
 // No password lives in the repository: set SEED_USER_PASSWORD in your own .env, or one is generated
 // and printed once at the end of the run.

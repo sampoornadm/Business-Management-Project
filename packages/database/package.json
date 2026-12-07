@@ -23,19 +23,18 @@
   },
   "dependencies": {
     "@bmp/types": "workspace:*",
-    "@prisma/client": "^6.1.0",
+    "@prisma/adapter-pg": "^7.10.1",
+    "@prisma/client": "^7.10.1",
+    "@prisma/client-runtime-utils": "7.10.1",
     "bcrypt": "^6.0.0"
   },
   "devDependencies": {
     "@bmp/config": "workspace:*",
     "@types/bcrypt": "^6.0.0",
     "@types/node": "^22.10.5",
-    "prisma": "^6.1.0",
+    "prisma": "^7.10.1",
     "tsx": "^4.23.15",
     "typescript": "^5.7.2",
     "vitest": "^2.1.8"
-  },
-  "prisma": {
-    "seed": "tsx prisma/seed.ts"
   }
 }
