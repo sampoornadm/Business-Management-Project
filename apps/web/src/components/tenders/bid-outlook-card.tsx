@@ -146,8 +146,8 @@ export function BidOutlookCard({
                 <ReferenceLine y={0} stroke={CHART_COLORS.border} />
                 <Tooltip
                   cursor={CHART_CURSOR}
-                  labelFormatter={(key: string) => monthLabel(key, true)}
-                  formatter={(value: number, name: string) => [Math.abs(value), name]}
+                  labelFormatter={(key) => monthLabel(String(key), true)}
+                  formatter={(value, name) => [Math.abs(Number(value)), name]}
                   separator=": "
                   // Item text in the popover colour: the lost series' 40%-opacity fill is unreadable as text.
                   itemStyle={{ color: "hsl(var(--popover-foreground))" }}
