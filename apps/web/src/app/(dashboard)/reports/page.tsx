@@ -1,12 +1,14 @@
 "use client";
 
-import { TENDER_STATUS_LABELS, type TenderStatus } from "@bmp/types";
+import type { TenderStatus } from "@bmp/types";
 import {
   Button,
   Card,
   CardContent,
   CardHeader,
   CardTitle,
+  ChartCard,
+  EMPTY_VALUE,
   formatMoney,
   Input,
   KpiGrid,
@@ -26,7 +28,6 @@ import {
 } from "@bmp/ui";
 import { Clock, Download, Percent, Timer, Wallet } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import {
   Area,
@@ -43,6 +44,7 @@ import {
 } from "recharts";
 
 import { StatusBadge } from "@/components/status-badge";
+import { TenderStatusBars } from "@/components/tenders/tender-status-bars";
 import {
   downloadReportExport,
   useFinancialSummaryReport,
@@ -52,43 +54,23 @@ import {
   useTenderPipelineReport,
   useVendorPerformanceReport,
 } from "@/hooks/use-reports";
-import { CHART_COLORS } from "@/lib/chart-colors";
+import { CHART_AXIS_TICK, CHART_COLORS, CHART_CURSOR, CHART_TOOLTIP } from "@/lib/chart-colors";
+import { formatMoneyTick } from "@/lib/finance-charts";
 
 function formatNumber(value: number | null | undefined): string {
-  if (value === null || value === undefined) return "-";
+  if (value === null || value === undefined) return EMPTY_VALUE;
   return value.toLocaleString();
 }
 
 function formatDays(value: number | null | undefined): string {
-  if (value === null || value === undefined) return "-";
+  if (value === null || value === undefined) return EMPTY_VALUE;
   return `${value.toFixed(1)} days`;
 }
 
 function formatPercent(value: number | null | undefined): string {
-  if (value === null || value === undefined) return "-";
+  if (value === null || value === undefined) return EMPTY_VALUE;
   return `${value.toFixed(1)}%`;
 }
-
-const compactNumberFormatter = new Intl.NumberFormat("en-IN", {
-  notation: "compact",
-  maximumFractionDigits: 1,
-});
-// Chart axes need short labels ("16L" not "1,600,000") or ticks overlap when the
-// value range is narrow relative to the chart's height — full precision stays in
-// the tooltip and the table below.
-function formatCompactNumber(value: number): string {
-  return compactNumberFormatter.format(value);
-}
-
-const chartTooltipStyle = {
-  contentStyle: {
-    backgroundColor: "hsl(var(--popover))",
-    borderColor: "hsl(var(--border))",
-    color: "hsl(var(--popover-foreground))",
-    fontSize: 12,
-    borderRadius: 6,
-  },
-} as const;
 
 function ExportButtons({
   reportKey,
@@ -122,10 +104,14 @@ function DateRangeFilter({
 }) {
   return (
     <div className="flex items-center gap-2">
-      <label className="text-sm text-muted-foreground">From</label>
-      <Input type="date" value={from} onChange={(e) => onFromChange(e.target.value)} className="w-40" />
-      <label className="text-sm text-muted-foreground">To</label>
-      <Input type="date" value={to} onChange={(e) => onToChange(e.target.value)} className="w-40" />
+      <label htmlFor="report-from" className="text-sm text-muted-foreground">
+        From
+      </label>
+      <Input id="report-from" type="date" value={from} onChange={(e) => onFromChange(e.target.value)} className="w-40" />
+      <label htmlFor="report-to" className="text-sm text-muted-foreground">
+        To
+      </label>
+      <Input id="report-to" type="date" value={to} onChange={(e) => onToChange(e.target.value)} className="w-40" />
     </div>
   );
 }
@@ -135,8 +121,14 @@ function KpiCards() {
   const kpis = kpisQuery.data;
 
   return (
-    <KpiGrid className="md:grid-cols-4 lg:grid-cols-4">
-      <StatCard label="Win rate" icon={Percent} isLoading={kpisQuery.isLoading} value={formatPercent(kpis?.winRate)} />
+    <KpiGrid className="xl:grid-cols-4">
+      <StatCard
+        label="Win rate"
+        icon={Percent}
+        isLoading={kpisQuery.isLoading}
+        value={formatPercent(kpis?.winRate)}
+        hint="All time, won of decided"
+      />
       <StatCard
         label="Avg BOQ turnaround"
         icon={Clock}
@@ -160,77 +152,37 @@ function KpiCards() {
 }
 
 function TenderPipelineTab() {
-  const router = useRouter();
   const reportQuery = useTenderPipelineReport();
   const report = reportQuery.data;
-  // Pipeline order (Draft first), not the arbitrary order the counts arrive in.
-  const statusOrder = Object.keys(TENDER_STATUS_LABELS);
-  const chartData = (report?.byStatus ?? [])
-    .map((row) => ({
-      status: row.status as TenderStatus,
-      label: TENDER_STATUS_LABELS[row.status as TenderStatus] ?? row.status,
-      count: row.count,
-    }))
-    .sort((a, b) => statusOrder.indexOf(a.status) - statusOrder.indexOf(b.status));
+  const counts = Object.fromEntries(
+    (report?.byStatus ?? []).map((row) => [row.status, row.count]),
+  ) as Partial<Record<TenderStatus, number>>;
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div className="grid grid-cols-3 gap-4 text-sm">
-          <div>
-            <p className="text-muted-foreground">Total tenders</p>
-            <p className="text-lg font-semibold">{formatNumber(report?.totalTenders)}</p>
-          </div>
-          <div>
-            <p className="text-muted-foreground">Won / Lost</p>
-            <p className="text-lg font-semibold">
-              {formatNumber(report?.wonCount)} / {formatNumber(report?.lostCount)}
-            </p>
-          </div>
-          <div>
-            <p className="text-muted-foreground">Avg submission time</p>
-            <p className="text-lg font-semibold">{formatDays(report?.avgSubmissionDays)}</p>
-          </div>
-        </div>
+      <div className="flex justify-end">
         <ExportButtons reportKey="tender-pipeline" />
       </div>
+      <KpiGrid>
+        <StatCard label="Total tenders" isLoading={reportQuery.isLoading} value={formatNumber(report?.totalTenders)} />
+        <StatCard
+          label="Won / Lost"
+          isLoading={reportQuery.isLoading}
+          value={`${formatNumber(report?.wonCount)} / ${formatNumber(report?.lostCount)}`}
+        />
+        <StatCard
+          label="Avg submission time"
+          isLoading={reportQuery.isLoading}
+          value={formatDays(report?.avgSubmissionDays)}
+          hint="Created to deadline"
+        />
+      </KpiGrid>
       <Card>
         <CardHeader>
           <CardTitle className="text-sm font-medium">Tenders by status</CardTitle>
         </CardHeader>
         <CardContent>
-          {reportQuery.isLoading ? (
-            <Skeleton className="h-64 w-full" />
-          ) : chartData.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No tenders yet.</p>
-          ) : (
-            <ResponsiveContainer width="100%" height={280}>
-              <BarChart data={chartData} layout="vertical" margin={{ top: 4, right: 16, left: 0, bottom: 4 }}>
-                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="hsl(var(--border))" />
-                <XAxis
-                  type="number"
-                  allowDecimals={false}
-                  tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }}
-                />
-                <YAxis
-                  type="category"
-                  dataKey="label"
-                  tick={{ fontSize: 12, fill: "hsl(var(--muted-foreground))" }}
-                  width={96}
-                />
-                <Tooltip cursor={{ fill: "hsl(var(--muted))" }} {...chartTooltipStyle} />
-                <Bar dataKey="count" fill={CHART_COLORS.primary} radius={[0, 4, 4, 0]} maxBarSize={28}>
-                  {chartData.map((entry) => (
-                    <Cell
-                      key={entry.status}
-                      cursor="pointer"
-                      onClick={() => router.push(`/tenders?status=${entry.status}`)}
-                    />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          )}
+          <TenderStatusBars counts={counts} isLoading={reportQuery.isLoading} />
         </CardContent>
       </Card>
     </div>
@@ -250,12 +202,14 @@ function ProcurementSpendTab() {
         <DateRangeFilter from={from} to={to} onFromChange={setFrom} onToChange={setTo} />
         <ExportButtons reportKey="procurement-spend" range={range} />
       </div>
-      <Card>
-        <CardContent className="pt-6">
-          <p className="text-sm text-muted-foreground">Grand total spend</p>
-          <p className="text-2xl font-semibold">{formatMoney(report?.grandTotal)}</p>
-        </CardContent>
-      </Card>
+      <KpiGrid>
+        <StatCard
+          label="Grand total spend"
+          isLoading={reportQuery.isLoading}
+          value={formatMoney(report?.grandTotal, { whole: true })}
+          hint={from || to ? `${from || "start"} to ${to || "today"}` : "All time"}
+        />
+      </KpiGrid>
       <Card>
         <CardHeader>
           <CardTitle className="text-sm font-medium">Spend by month</CardTitle>
@@ -270,26 +224,26 @@ function ProcurementSpendTab() {
               <AreaChart data={report?.byMonth} margin={{ top: 4, right: 8, left: 0, bottom: 4 }}>
                 <defs>
                   <linearGradient id="spendFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="hsl(var(--primary))" stopOpacity={0.35} />
-                    <stop offset="100%" stopColor="hsl(var(--primary))" stopOpacity={0.02} />
+                    <stop offset="0%" stopColor={CHART_COLORS.primary} stopOpacity={0.35} />
+                    <stop offset="100%" stopColor={CHART_COLORS.primary} stopOpacity={0.02} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
-                <XAxis dataKey="month" tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} />
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={CHART_COLORS.border} />
+                <XAxis dataKey="month" tick={CHART_AXIS_TICK} />
                 <YAxis
-                  tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
-                  width={48}
-                  tickFormatter={formatCompactNumber}
+                  tick={CHART_AXIS_TICK}
+                  width={56}
+                  tickFormatter={formatMoneyTick}
                 />
                 <Tooltip
-                  cursor={{ stroke: "hsl(var(--primary))", strokeWidth: 1 }}
+                  cursor={{ stroke: CHART_COLORS.primary, strokeWidth: 1 }}
                   formatter={(value: number) => formatMoney(value)}
-                  {...chartTooltipStyle}
+                  {...CHART_TOOLTIP}
                 />
                 <Area
                   type="monotone"
                   dataKey="total"
-                  stroke="hsl(var(--primary))"
+                  stroke={CHART_COLORS.primary}
                   strokeWidth={2}
                   fill="url(#spendFill)"
                   activeDot={{ r: 5 }}
@@ -312,7 +266,13 @@ function ProcurementSpendTab() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {(report?.byVendor.length ?? 0) === 0 ? (
+              {reportQuery.isLoading ? (
+                <TableRow>
+                  <TableCell colSpan={2}>
+                    <Skeleton className="h-6 w-full" />
+                  </TableCell>
+                </TableRow>
+              ) : (report?.byVendor.length ?? 0) === 0 ? (
                 <TableRow>
                   <TableCell colSpan={2} className="text-center text-sm text-muted-foreground">
                     No purchase order spend in range.
@@ -322,7 +282,7 @@ function ProcurementSpendTab() {
                 report?.byVendor.map((row) => (
                   <TableRow key={row.vendorId}>
                     <TableCell>{row.vendorName}</TableCell>
-                    <TableCell className="text-right">{formatMoney(row.total)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatMoney(row.total)}</TableCell>
                   </TableRow>
                 ))
               )}
@@ -342,31 +302,35 @@ function ProjectCostingTab() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div className="grid grid-cols-2 gap-4 text-sm sm:grid-cols-4">
-          <div>
-            <p className="text-muted-foreground">Received from clients</p>
-            <p className="text-lg font-semibold">{formatMoney(totals?.received)}</p>
-          </div>
-          <div>
-            <p className="text-muted-foreground">Total cost</p>
-            <p className="text-lg font-semibold">{formatMoney(totals?.totalCost)}</p>
-          </div>
-          <div>
-            <p className="text-muted-foreground">Profit so far</p>
-            <p className={`text-lg font-semibold ${(totals?.profit ?? 0) < 0 ? "text-destructive" : ""}`}>
-              {formatMoney(totals?.profit)}
-            </p>
-          </div>
-          <div>
-            <p className="text-muted-foreground">Expected profit</p>
-            <p className={`text-lg font-semibold ${(totals?.expectedProfit ?? 0) < 0 ? "text-destructive" : ""}`}>
-              {formatMoney(totals?.expectedProfit)}
-            </p>
-          </div>
-        </div>
+      <div className="flex justify-end">
         <ExportButtons reportKey="project-costing" />
       </div>
+      <KpiGrid className="xl:grid-cols-4">
+        <StatCard
+          label="Received from clients"
+          isLoading={reportQuery.isLoading}
+          value={formatMoney(totals?.received, { whole: true })}
+        />
+        <StatCard label="Total cost" isLoading={reportQuery.isLoading} value={formatMoney(totals?.totalCost, { whole: true })} />
+        <StatCard
+          label="Profit so far"
+          isLoading={reportQuery.isLoading}
+          value={
+            <span className={(totals?.profit ?? 0) < 0 ? "text-destructive" : undefined}>
+              {formatMoney(totals?.profit, { whole: true })}
+            </span>
+          }
+        />
+        <StatCard
+          label="Expected profit"
+          isLoading={reportQuery.isLoading}
+          value={
+            <span className={(totals?.expectedProfit ?? 0) < 0 ? "text-destructive" : undefined}>
+              {formatMoney(totals?.expectedProfit, { whole: true })}
+            </span>
+          }
+        />
+      </KpiGrid>
       <Card>
         <CardHeader>
           <CardTitle className="text-sm font-medium">Received vs. cost by project</CardTitle>
@@ -384,22 +348,22 @@ function ProjectCostingTab() {
                 margin={{ top: 4, right: 24, left: 16, bottom: 4 }}
                 barGap={4}
               >
-                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="hsl(var(--border))" />
+                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke={CHART_COLORS.border} />
                 <XAxis
                   type="number"
-                  tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
-                  tickFormatter={formatCompactNumber}
+                  tick={CHART_AXIS_TICK}
+                  tickFormatter={formatMoneyTick}
                 />
                 <YAxis
                   type="category"
                   dataKey="name"
-                  tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
+                  tick={CHART_AXIS_TICK}
                   width={160}
                 />
                 <Tooltip
-                  cursor={{ fill: "hsl(var(--muted))" }}
+                  cursor={CHART_CURSOR}
                   formatter={(value: number) => formatMoney(value)}
-                  {...chartTooltipStyle}
+                  {...CHART_TOOLTIP}
                 />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
                 <Bar
@@ -456,16 +420,16 @@ function ProjectCostingTab() {
                     <TableCell>
                       <StatusBadge status={row.status} />
                     </TableCell>
-                    <TableCell className="text-right">{formatMoney(row.clientPoValue)}</TableCell>
-                    <TableCell className="text-right">{formatMoney(row.billed)}</TableCell>
-                    <TableCell className="text-right">{formatMoney(row.received)}</TableCell>
-                    <TableCell className="text-right">{formatMoney(row.vendorCost)}</TableCell>
-                    <TableCell className="text-right">{formatMoney(row.freight)}</TableCell>
-                    <TableCell className="text-right">{formatMoney(row.otherCosts)}</TableCell>
-                    <TableCell className={`text-right ${row.profit < 0 ? "text-destructive" : ""}`}>
+                    <TableCell className="text-right tabular-nums">{formatMoney(row.clientPoValue)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatMoney(row.billed)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatMoney(row.received)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatMoney(row.vendorCost)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatMoney(row.freight)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatMoney(row.otherCosts)}</TableCell>
+                    <TableCell className={`text-right tabular-nums ${row.profit < 0 ? "text-destructive" : ""}`}>
                       {formatMoney(row.profit)}
                     </TableCell>
-                    <TableCell className={`text-right ${row.expectedProfit < 0 ? "text-destructive" : ""}`}>
+                    <TableCell className={`text-right tabular-nums ${row.expectedProfit < 0 ? "text-destructive" : ""}`}>
                       {formatMoney(row.expectedProfit)}
                     </TableCell>
                   </TableRow>
@@ -504,17 +468,17 @@ function FinancialSummaryTab() {
           ) : (
             <ResponsiveContainer width="100%" height={280}>
               <BarChart data={report?.months} margin={{ top: 4, right: 8, left: 0, bottom: 4 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
-                <XAxis dataKey="month" tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} />
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={CHART_COLORS.border} />
+                <XAxis dataKey="month" tick={CHART_AXIS_TICK} />
                 <YAxis
-                  tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
-                  width={48}
-                  tickFormatter={formatCompactNumber}
+                  tick={CHART_AXIS_TICK}
+                  width={56}
+                  tickFormatter={formatMoneyTick}
                 />
                 <Tooltip
-                  cursor={{ fill: "hsl(var(--muted))" }}
+                  cursor={CHART_CURSOR}
                   formatter={(value: number) => formatMoney(value)}
-                  {...chartTooltipStyle}
+                  {...CHART_TOOLTIP}
                 />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
                 <Bar
@@ -545,53 +509,49 @@ function FinancialSummaryTab() {
 function VendorPerformanceTab() {
   const reportQuery = useVendorPerformanceReport();
   const report = reportQuery.data;
-  const chartData = (report?.vendors ?? []).filter((v) => v.onTimeDeliveryRate !== null).slice(0, 10);
+  const rated = (report?.vendors ?? []).filter((v) => v.onTimeDeliveryRate !== null);
+  const chartData = rated.slice(0, 10);
 
   return (
     <div className="space-y-4">
       <div className="flex justify-end">
         <ExportButtons reportKey="vendor-performance" />
       </div>
-      {chartData.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-sm font-medium">On-time delivery by vendor</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ResponsiveContainer width="100%" height={Math.max(120, chartData.length * 40)}>
-              <BarChart data={chartData} layout="vertical" margin={{ top: 4, right: 24, left: 16, bottom: 4 }}>
-                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="hsl(var(--border))" />
-                <XAxis type="number" domain={[0, 100]} tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} />
-                <YAxis
-                  type="category"
-                  dataKey="vendorName"
-                  tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
-                  width={160}
+      <ChartCard
+        title="On-time delivery by vendor"
+        caption={rated.length > chartData.length ? `First ${chartData.length} of ${rated.length} rated vendors` : undefined}
+        loading={reportQuery.isLoading}
+        empty={chartData.length === 0}
+        emptyText="No vendor deliveries recorded yet."
+      >
+        <ResponsiveContainer width="100%" height={Math.max(120, chartData.length * 40)}>
+          <BarChart data={chartData} layout="vertical" margin={{ top: 4, right: 24, left: 16, bottom: 4 }}>
+            <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke={CHART_COLORS.border} />
+            <XAxis
+              type="number"
+              domain={[0, 100]}
+              tick={CHART_AXIS_TICK}
+              tickFormatter={(value: number) => `${value}%`}
+            />
+            <YAxis type="category" dataKey="vendorName" tick={CHART_AXIS_TICK} width={160} />
+            <Tooltip cursor={CHART_CURSOR} formatter={(value: number) => `${value.toFixed(1)}%`} {...CHART_TOOLTIP} />
+            <Bar dataKey="onTimeDeliveryRate" name="On-time delivery" radius={[0, 4, 4, 0]} maxBarSize={20}>
+              {chartData.map((row) => (
+                <Cell
+                  key={row.vendorId}
+                  fill={
+                    (row.onTimeDeliveryRate ?? 0) >= 90
+                      ? CHART_COLORS.success
+                      : (row.onTimeDeliveryRate ?? 0) < 70
+                        ? CHART_COLORS.destructive
+                        : CHART_COLORS.primary
+                  }
                 />
-                <Tooltip
-                  cursor={{ fill: "hsl(var(--muted))" }}
-                  formatter={(value: number) => `${value.toFixed(1)}%`}
-                  {...chartTooltipStyle}
-                />
-                <Bar dataKey="onTimeDeliveryRate" name="On-time delivery" radius={[0, 4, 4, 0]} maxBarSize={20}>
-                  {chartData.map((row) => (
-                    <Cell
-                      key={row.vendorId}
-                      fill={
-                        (row.onTimeDeliveryRate ?? 0) >= 90
-                          ? CHART_COLORS.success
-                          : (row.onTimeDeliveryRate ?? 0) < 70
-                            ? CHART_COLORS.destructive
-                            : CHART_COLORS.primary
-                      }
-                    />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
-      )}
+              ))}
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
+      </ChartCard>
       <Card>
         <CardContent className="pt-6">
           <Table>
@@ -621,10 +581,10 @@ function VendorPerformanceTab() {
                 report?.vendors.map((row) => (
                   <TableRow key={row.vendorId}>
                     <TableCell>{row.vendorName}</TableCell>
-                    <TableCell className="text-right">{row.averageRating?.toFixed(1) ?? "-"}</TableCell>
-                    <TableCell className="text-right">{row.totalRatings}</TableCell>
-                    <TableCell className="text-right">{formatPercent(row.onTimeDeliveryRate)}</TableCell>
-                    <TableCell className="text-right">{row.totalPurchaseOrders}</TableCell>
+                    <TableCell className="text-right tabular-nums">{row.averageRating?.toFixed(1) ?? EMPTY_VALUE}</TableCell>
+                    <TableCell className="text-right tabular-nums">{row.totalRatings}</TableCell>
+                    <TableCell className="text-right tabular-nums">{formatPercent(row.onTimeDeliveryRate)}</TableCell>
+                    <TableCell className="text-right tabular-nums">{row.totalPurchaseOrders}</TableCell>
                   </TableRow>
                 ))
               )}

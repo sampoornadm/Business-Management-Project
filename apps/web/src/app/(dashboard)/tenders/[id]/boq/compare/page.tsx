@@ -1,10 +1,11 @@
 "use client";
 
 import {
-  Badge,
   Card,
   CardContent,
+  EMPTY_VALUE,
   formatMoney,
+  KpiGrid,
   PageHeader,
   PageSkeleton,
   Select,
@@ -13,6 +14,7 @@ import {
   SelectTrigger,
   SelectValue,
   Skeleton,
+  StatCard,
   Table,
   TableBody,
   TableCell,
@@ -30,7 +32,7 @@ import { useTender, useTenders } from "@/hooks/use-tenders";
 import { useBreadcrumbLabel } from "@/lib/breadcrumb-store";
 
 function formatDelta(value: number | null): string {
-  if (value === null) return "-";
+  if (value === null) return EMPTY_VALUE;
   const sign = value > 0 ? "+" : "";
   return `${sign}${formatMoney(value)}`;
 }
@@ -84,24 +86,25 @@ export default function BoqComparePage() {
       {comparison.data && (
         <Card>
           <CardContent className="space-y-4 pt-6">
-            <div className="flex gap-6 text-sm">
-              <div>
-                <p className="text-muted-foreground">This tender total</p>
-                <p className="text-lg font-semibold">{formatMoney(comparison.data.baseTotalAmount)}</p>
-              </div>
-              <div>
-                <p className="text-muted-foreground">Comparison tender total</p>
-                <p className="text-lg font-semibold">
-                  {formatMoney(comparison.data.compareTotalAmount)}
-                </p>
-              </div>
-              <div>
-                <p className="text-muted-foreground">Difference</p>
-                <Badge variant={comparison.data.compareTotalAmount >= comparison.data.baseTotalAmount ? "default" : "destructive"}>
-                  {formatDelta(comparison.data.compareTotalAmount - comparison.data.baseTotalAmount)}
-                </Badge>
-              </div>
-            </div>
+            <KpiGrid>
+              <StatCard label="This tender total" value={formatMoney(comparison.data.baseTotalAmount, { whole: true })} />
+              <StatCard
+                label="Comparison tender total"
+                value={formatMoney(comparison.data.compareTotalAmount, { whole: true })}
+              />
+              <StatCard
+                label="Difference"
+                value={
+                  <span
+                    className={
+                      comparison.data.compareTotalAmount < comparison.data.baseTotalAmount ? "text-destructive" : undefined
+                    }
+                  >
+                    {formatDelta(comparison.data.compareTotalAmount - comparison.data.baseTotalAmount)}
+                  </span>
+                }
+              />
+            </KpiGrid>
 
             <div className="overflow-auto rounded-md border">
               <Table>
@@ -119,13 +122,11 @@ export default function BoqComparePage() {
                   {comparison.data.lines.map((line, index) => (
                     <TableRow key={`${line.description}-${index}`}>
                       <TableCell>{line.description}</TableCell>
-                      <TableCell>{line.unit ?? "-"}</TableCell>
-                      <TableCell className="text-right">{formatMoney(line.baseRate)}</TableCell>
-                      <TableCell className="text-right">
-                        {formatMoney(line.compareRate)}
-                      </TableCell>
-                      <TableCell className="text-right">{formatDelta(line.rateDelta)}</TableCell>
-                      <TableCell className="text-right">{formatDelta(line.amountDelta)}</TableCell>
+                      <TableCell>{line.unit ?? EMPTY_VALUE}</TableCell>
+                      <TableCell className="text-right tabular-nums">{formatMoney(line.baseRate)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{formatMoney(line.compareRate)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{formatDelta(line.rateDelta)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{formatDelta(line.amountDelta)}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

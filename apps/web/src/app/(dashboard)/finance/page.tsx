@@ -5,9 +5,11 @@ import {
   CardContent,
   CardHeader,
   CardTitle,
+  EMPTY_VALUE,
   formatMoney,
   KpiGrid,
   PageHeader,
+  Skeleton,
   StatCard,
   Tabs,
   TabsContent,
@@ -46,28 +48,28 @@ export default function FinancePage() {
           label="Receivables"
           icon={HandCoins}
           isLoading={summaryQuery.isLoading}
-          value={summary ? formatMoney(summary.totalReceivables) : "-"}
+          value={summary ? formatMoney(summary.totalReceivables, { whole: true }) : EMPTY_VALUE}
           hint="Invoiced, not yet received"
         />
         <StatCard
           label="Payables"
           icon={CreditCard}
           isLoading={summaryQuery.isLoading}
-          value={summary ? formatMoney(summary.totalPayables) : "-"}
+          value={summary ? formatMoney(summary.totalPayables, { whole: true }) : EMPTY_VALUE}
           hint="Unpaid expenses and POs"
         />
         <StatCard
           label="Cash balance"
           icon={Wallet}
           isLoading={summaryQuery.isLoading}
-          value={summary ? formatMoney(summary.cashBalance) : "-"}
+          value={summary ? formatMoney(summary.cashBalance, { whole: true }) : EMPTY_VALUE}
           hint="Cash received minus cash paid"
         />
         <StatCard
           label="Bank balances"
           icon={Landmark}
           isLoading={summaryQuery.isLoading}
-          value={summary ? formatMoney(bankTotal) : "-"}
+          value={summary ? formatMoney(bankTotal, { whole: true }) : EMPTY_VALUE}
           hint={summary ? `${summary.bankBalances.length} account${summary.bankBalances.length === 1 ? "" : "s"}` : undefined}
         />
       </KpiGrid>
@@ -88,7 +90,9 @@ export default function FinancePage() {
               <CreateInvoiceDialog />
             </CardHeader>
             <CardContent className="space-y-2">
-              {(invoicesQuery.data?.items ?? []).length === 0 ? (
+              {invoicesQuery.isLoading ? (
+                <Skeleton className="h-16 w-full" />
+              ) : (invoicesQuery.data?.items ?? []).length === 0 ? (
                 <p className="text-sm text-muted-foreground">No invoices yet.</p>
               ) : (
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -122,7 +126,9 @@ export default function FinancePage() {
               <CreateExpenseDialog />
             </CardHeader>
             <CardContent className="space-y-2">
-              {(expensesQuery.data?.items ?? []).length === 0 ? (
+              {expensesQuery.isLoading ? (
+                <Skeleton className="h-16 w-full" />
+              ) : (expensesQuery.data?.items ?? []).length === 0 ? (
                 <p className="text-sm text-muted-foreground">No expenses yet.</p>
               ) : (
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -156,7 +162,9 @@ export default function FinancePage() {
               <CreateBankAccountDialog />
             </CardHeader>
             <CardContent className="space-y-2">
-              {(bankAccountsQuery.data ?? []).length === 0 ? (
+              {bankAccountsQuery.isLoading ? (
+                <Skeleton className="h-16 w-full" />
+              ) : (bankAccountsQuery.data ?? []).length === 0 ? (
                 <p className="text-sm text-muted-foreground">No bank accounts yet.</p>
               ) : (
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -170,7 +178,7 @@ export default function FinancePage() {
                           {account.name}
                         </p>
                         <p className="truncate text-muted-foreground">
-                          {account.bankName ?? "-"} {account.accountNumber ? `· ${account.accountNumber}` : ""}
+                          {account.bankName ?? EMPTY_VALUE} {account.accountNumber ? `· ${account.accountNumber}` : ""}
                         </p>
                       </div>
                       <p className="max-w-[55%] break-words text-right font-semibold tabular-nums">

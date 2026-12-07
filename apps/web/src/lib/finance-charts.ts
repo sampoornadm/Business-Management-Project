@@ -70,7 +70,7 @@ export const INVOICE_STATUS_CHART_COLOR: Record<InvoiceStatus, string> = {
   PARTIALLY_PAID: CHART_COLORS.primary,
   SENT: CHART_COLORS.muted,
   OVERDUE: CHART_COLORS.destructive,
-  DRAFT: "hsl(var(--muted-foreground) / 0.4)",
+  DRAFT: CHART_COLORS.faint,
 };
 
 export interface InvoiceStatusSlice {
@@ -135,3 +135,5 @@ export function sumExpensesByCategory(expenses: readonly ExpenseListItemDto[]): 
 const compact = new Intl.NumberFormat("en-IN", { notation: "compact", maximumFractionDigits: 1 });
 /** Short axis labels ("16L", "1.2Cr") — full precision stays in tooltips and the cards. */
 export const formatCompact = (value: number): string => compact.format(value);
+/** Money axis labels ("₹16L") — the rupee sign is the axis's unit. */
+export const formatMoneyTick = (value: number): string => (value < 0 ? `-₹${compact.format(-value)}` : `₹${compact.format(value)}`);

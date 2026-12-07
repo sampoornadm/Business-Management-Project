@@ -1,9 +1,11 @@
 import type { CashBookEntryDto, ExpenseListItemDto, InvoiceListItemDto } from "@bmp/types";
+import { formatMoney } from "@bmp/ui";
 import { describe, expect, it } from "vitest";
 
 import {
   buildCashFlowMonths,
   formatCompact,
+  formatMoneyTick,
   humanizeEnum,
   sumExpensesByCategory,
   sumInvoicesByStatus,
@@ -103,5 +105,20 @@ describe("formatCompact", () => {
   it("shortens large values for axis labels", () => {
     expect(formatCompact(1_600_000)).toMatch(/16\s?L/);
     expect(formatCompact(950)).toBe("950");
+  });
+});
+
+describe("formatMoneyTick", () => {
+  it("puts the rupee sign on compact axis labels, minus sign first", () => {
+    expect(formatMoneyTick(1_600_000)).toMatch(/^₹16\s?L$/);
+    expect(formatMoneyTick(-950)).toBe("-₹950");
+  });
+});
+
+describe("formatMoney whole", () => {
+  it("drops paise only when asked", () => {
+    expect(formatMoney(1234567.5)).toBe("₹12,34,567.50");
+    expect(formatMoney(1234567.4, { whole: true })).toBe("₹12,34,567");
+    expect(formatMoney(null, { whole: true })).toBe("—");
   });
 });

@@ -1,13 +1,12 @@
 "use client";
 
 import type { TenderDashboardStatsDto } from "@bmp/types";
-import { Card, CardContent, formatMoney, Skeleton } from "@bmp/ui";
+import { Card, CardContent, EMPTY_VALUE, formatMoney, Skeleton } from "@bmp/ui";
 import { Bar, BarChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
-import { CHART_COLORS } from "@/lib/chart-colors";
+import { CHART_AXIS_TICK, CHART_COLORS, CHART_CURSOR, CHART_TOOLTIP } from "@/lib/chart-colors";
 
 const CHART_HEIGHT = 280;
-const axisTick = { fontSize: 12, fill: "hsl(var(--muted-foreground))", fontFamily: "var(--font-mono)" } as const;
 
 /** "2026-11" -> "Nov" (or "Nov 2026" with the year). Built in UTC so the month never shifts a day. */
 function monthLabel(key: string, withYear = false): string {
@@ -69,7 +68,7 @@ export function BidOutlookCard({
             <p className="text-sm text-muted-foreground">Bid value in play</p>
             <p className="break-words font-mono text-3xl font-medium tabular-nums leading-none">
               {/* Nothing recorded is not the same as ₹0 quoted: show a dash, not a zero total. */}
-              {bidsInPlay.count > 0 && recorded === 0 ? "-" : formatMoney(bidsInPlay.value)}
+              {bidsInPlay.count > 0 && recorded === 0 ? EMPTY_VALUE : formatMoney(bidsInPlay.value, { whole: true })}
             </p>
             <p className="text-sm text-muted-foreground">
               {bidsInPlay.count === 0
@@ -97,8 +96,8 @@ export function BidOutlookCard({
               <dd className="font-mono text-lg font-medium tabular-nums">{lost}</dd>
             </div>
             <div>
-              <dt className="text-xs text-muted-foreground">Win rate</dt>
-              <dd className="font-mono text-lg font-medium tabular-nums">{winRate === null ? "-" : `${winRate}%`}</dd>
+              <dt className="text-xs text-muted-foreground">Win rate, 12 mo</dt>
+              <dd className="font-mono text-lg font-medium tabular-nums">{winRate === null ? EMPTY_VALUE : `${winRate}%`}</dd>
             </div>
           </dl>
         </div>
@@ -130,13 +129,13 @@ export function BidOutlookCard({
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={CHART_COLORS.border} />
                 <XAxis
                   dataKey="month"
-                  tick={axisTick}
+                  tick={CHART_AXIS_TICK}
                   tickFormatter={(key: string) => monthLabel(key)}
                   axisLine={false}
                   tickLine={false}
                 />
                 <YAxis
-                  tick={axisTick}
+                  tick={CHART_AXIS_TICK}
                   width={32}
                   allowDecimals={false}
                   domain={[-peak, peak]}
@@ -144,21 +143,15 @@ export function BidOutlookCard({
                   axisLine={false}
                   tickLine={false}
                 />
-                <ReferenceLine y={0} stroke="hsl(var(--border))" />
+                <ReferenceLine y={0} stroke={CHART_COLORS.border} />
                 <Tooltip
-                  cursor={{ fill: "hsl(var(--muted))", opacity: 0.5 }}
+                  cursor={CHART_CURSOR}
                   labelFormatter={(key: string) => monthLabel(key, true)}
                   formatter={(value: number, name: string) => [Math.abs(value), name]}
                   separator=": "
                   // Item text in the popover colour: the lost series' 40%-opacity fill is unreadable as text.
                   itemStyle={{ color: "hsl(var(--popover-foreground))" }}
-                  contentStyle={{
-                    backgroundColor: "hsl(var(--popover))",
-                    borderColor: "hsl(var(--border))",
-                    color: "hsl(var(--popover-foreground))",
-                    fontSize: 12,
-                    borderRadius: 6,
-                  }}
+                  {...CHART_TOOLTIP}
                 />
                 <Bar
                   dataKey="won"
@@ -172,7 +165,7 @@ export function BidOutlookCard({
                   dataKey="lost"
                   name="Lost"
                   stackId="outcome"
-                  fill="hsl(var(--muted-foreground) / 0.4)"
+                  fill={CHART_COLORS.faint}
                   radius={[4, 4, 0, 0]}
                   maxBarSize={28}
                 />

@@ -1,12 +1,12 @@
 "use client";
 
-import { TENDER_STATUS_LABELS, type TenderStatus } from "@bmp/types";
 import {
   Badge,
   Card,
   CardContent,
   CardHeader,
   CardTitle,
+  EMPTY_VALUE,
   formatDate,
   KpiGrid,
   PageHeader,
@@ -17,10 +17,10 @@ import Link from "next/link";
 
 import { humanize } from "@/components/status-badge";
 import { BidOutlookCard } from "@/components/tenders/bid-outlook-card";
+import { TenderStatusBars } from "@/components/tenders/tender-status-bars";
 import { useAuditLogs } from "@/hooks/use-audit-logs";
 import { useHealth } from "@/hooks/use-health";
 import { useTenderDashboardStats } from "@/hooks/use-tender-dashboard-stats";
-import { useUsers } from "@/hooks/use-users";
 import { useAuthStore } from "@/lib/auth-store";
 import { hasPermission } from "@/lib/permissions";
 
@@ -53,17 +53,9 @@ export default function DashboardPage() {
   const user = useAuthStore((state) => state.user);
   const canReadAudit = hasPermission(user?.role.name, "audit:read");
   const canReadTenders = hasPermission(user?.role.name, "tenders:read");
-  const usersQuery = useUsers({ page: 1, pageSize: 1 });
   const auditQuery = useAuditLogs({ page: 1, pageSize: 5 }, canReadAudit);
   const healthQuery = useHealth();
   const tenderStatsQuery = useTenderDashboardStats();
-
-  // Pipeline order (Draft first), not the arbitrary order the counts arrive in.
-  const byStatus = tenderStatsQuery.data?.byStatus ?? {};
-  const statusRows = (Object.keys(TENDER_STATUS_LABELS) as TenderStatus[])
-    .filter((status) => (byStatus[status] ?? 0) > 0)
-    .map((status) => ({ status, label: TENDER_STATUS_LABELS[status], count: byStatus[status] ?? 0 }));
-  const statusPeak = Math.max(1, ...statusRows.map((row) => row.count));
 
   return (
     <div className="space-y-6">
@@ -78,25 +70,21 @@ export default function DashboardPage() {
         </div>
       </PageHeader>
 
-      <KpiGrid>
-        <StatCard label="Users" isLoading={usersQuery.isLoading} value={usersQuery.data?.totalItems ?? 0} />
-
-        {canReadTenders && (
+      {canReadTenders && (
+        // Two tiles: two columns, so no grid track sits empty beside them.
+        <KpiGrid className="lg:grid-cols-2">
           <StatCard
             label="Active tenders"
             isLoading={tenderStatsQuery.isLoading}
-            value={tenderStatsQuery.data?.totalActive ?? 0}
+            value={tenderStatsQuery.data?.totalActive ?? EMPTY_VALUE}
           />
-        )}
-
-        {canReadTenders && (
           <StatCard
             label="Due in the next 7 days"
             isLoading={tenderStatsQuery.isLoading}
-            value={tenderStatsQuery.data?.upcomingDeadlines.length ?? 0}
+            value={tenderStatsQuery.data?.upcomingDeadlines.length ?? EMPTY_VALUE}
           />
-        )}
-      </KpiGrid>
+        </KpiGrid>
+      )}
 
       {canReadTenders && <BidOutlookCard stats={tenderStatsQuery.data} isLoading={tenderStatsQuery.isLoading} />}
 
@@ -107,37 +95,7 @@ export default function DashboardPage() {
               <CardTitle className="text-sm font-medium">Tenders by status</CardTitle>
             </CardHeader>
             <CardContent>
-              {tenderStatsQuery.isLoading ? (
-                <div className="space-y-2">
-                  <Skeleton className="h-5 w-full" />
-                  <Skeleton className="h-5 w-full" />
-                  <Skeleton className="h-5 w-full" />
-                </div>
-              ) : statusRows.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No tenders yet.</p>
-              ) : (
-                <ul className="space-y-1">
-                  {statusRows.map((row) => (
-                    <li key={row.status}>
-                      <Link
-                        href={`/tenders?status=${row.status}`}
-                        className="block rounded-md px-2 py-2 transition-colors hover:bg-accent"
-                      >
-                        <span className="flex items-baseline justify-between gap-2 text-sm">
-                          <span>{row.label}</span>
-                          <span className="font-mono tabular-nums text-muted-foreground">{row.count}</span>
-                        </span>
-                        <span className="mt-2 block h-1 rounded-full bg-muted">
-                          <span
-                            className="block h-full rounded-full bg-muted-foreground/40"
-                            style={{ width: `${(row.count / statusPeak) * 100}%` }}
-                          />
-                        </span>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              )}
+              <TenderStatusBars counts={tenderStatsQuery.data?.byStatus} isLoading={tenderStatsQuery.isLoading} />
             </CardContent>
           </Card>
 

@@ -8,7 +8,7 @@ function Line({ label, value, strong }: { label: string; value: number | null | 
   return (
     <div className={`flex justify-between gap-4 ${strong ? "border-t pt-2 font-semibold" : ""}`}>
       <span className={strong ? "" : "text-muted-foreground"}>{label}</span>
-      <span className={(value ?? 0) < 0 ? "text-destructive" : ""}>{formatMoney(value)}</span>
+      <span className={`tabular-nums ${(value ?? 0) < 0 ? "text-destructive" : ""}`}>{formatMoney(value)}</span>
     </div>
   );
 }

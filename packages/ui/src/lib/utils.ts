@@ -36,12 +36,19 @@ const inr = new Intl.NumberFormat("en-IN", {
   maximumFractionDigits: 2,
 });
 
+const inrWhole = new Intl.NumberFormat("en-IN", {
+  style: "currency",
+  currency: "INR",
+  maximumFractionDigits: 0,
+});
+
 /**
  * The one way an amount of money is shown: rupee sign, Indian digit grouping (lakh/crore),
- * always two decimals — "₹12,34,567.00" — regardless of the viewer's browser locale.
- * Counts and quantities are not money; don't pass them here.
+ * two decimals — "₹12,34,567.00" — regardless of the viewer's browser locale. Headline KPI
+ * tiles pass `{ whole: true }` ("₹12,34,567"): paise there are noise; tables and documents
+ * keep the exact figure. Counts and quantities are not money; don't pass them here.
  */
-export function formatMoney(value: number | null | undefined): string {
+export function formatMoney(value: number | null | undefined, options?: { whole?: boolean }): string {
   if (value === null || value === undefined) return EMPTY_VALUE;
-  return inr.format(value);
+  return (options?.whole ? inrWhole : inr).format(value);
 }

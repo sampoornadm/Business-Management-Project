@@ -3,6 +3,7 @@
 import type { ItemRateSource } from "@bmp/types";
 import {
   Button,
+  EMPTY_VALUE,
   formatDate,
   formatMoney,
   Select,
@@ -22,8 +23,8 @@ import { useState, type ReactNode } from "react";
 import { CartesianGrid, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from "recharts";
 
 import { useItemRateHistory, type RateHistoryTarget } from "@/hooks/use-items";
-import { CHART_COLORS } from "@/lib/chart-colors";
-import { formatCompact } from "@/lib/finance-charts";
+import { CHART_AXIS_TICK, CHART_COLORS, CHART_HEIGHT } from "@/lib/chart-colors";
+import { formatMoneyTick } from "@/lib/finance-charts";
 import {
   filterRatePoints,
   formatRateTime,
@@ -35,16 +36,14 @@ import {
   type RateGrain,
 } from "@/lib/item-rate-history";
 
-const CHART_HEIGHT = 260;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const axisTick = { fontSize: 12, fill: "hsl(var(--muted-foreground))", fontFamily: "var(--font-mono)" } as const;
 
 // Shape as well as colour tells the three sources apart; our own rate carries the accent.
 const SOURCE_STYLE: Record<ItemRateSource, { color: string; shape: "diamond" | "circle" | "triangle"; mark: string }> =
   {
     OWN: { color: CHART_COLORS.primary, shape: "diamond", mark: "◆" },
     VENDOR: { color: CHART_COLORS.muted, shape: "circle", mark: "●" },
-    COMPETITOR: { color: "hsl(var(--foreground))", shape: "triangle", mark: "▲" },
+    COMPETITOR: { color: CHART_COLORS.foreground, shape: "triangle", mark: "▲" },
   };
 
 const GRAINS: Array<{ value: RateGrain; label: string }> = [
@@ -215,7 +214,7 @@ export function RateHistory({ target }: { target: RateHistoryTarget }) {
                 // Label real dates (or periods), never the padded ends of the axis.
                 ticks={ticks}
                 tickFormatter={(time: number) => formatRateTime(time, grain)}
-                tick={axisTick}
+                tick={CHART_AXIS_TICK}
                 tickLine={false}
               />
               <YAxis
@@ -223,8 +222,8 @@ export function RateHistory({ target }: { target: RateHistoryTarget }) {
                 dataKey="rate"
                 width={56}
                 domain={["auto", "auto"]}
-                tickFormatter={formatCompact}
-                tick={axisTick}
+                tickFormatter={formatMoneyTick}
+                tick={CHART_AXIS_TICK}
                 axisLine={false}
                 tickLine={false}
               />
@@ -264,7 +263,7 @@ export function RateHistory({ target }: { target: RateHistoryTarget }) {
                   <TableCell className="text-right tabular-nums">{formatMoney(row.average)}</TableCell>
                   <TableCell className="text-right tabular-nums">{formatMoney(row.latest)}</TableCell>
                   <TableCell className="text-right tabular-nums text-muted-foreground">
-                    {row.changePercent === null ? "-" : `${row.changePercent > 0 ? "+" : ""}${row.changePercent}%`}
+                    {row.changePercent === null ? EMPTY_VALUE : `${row.changePercent > 0 ? "+" : ""}${row.changePercent}%`}
                   </TableCell>
                 </TableRow>
               ))}

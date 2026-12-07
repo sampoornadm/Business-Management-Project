@@ -36,6 +36,7 @@ export * from "./components/multi-select";
 export * from "./components/combobox";
 export * from "./components/skeleton";
 export * from "./components/stat-card";
+export * from "./components/chart-card";
 export * from "./components/pagination";
 export * from "./components/popover";
 export * from "./components/page-header";
