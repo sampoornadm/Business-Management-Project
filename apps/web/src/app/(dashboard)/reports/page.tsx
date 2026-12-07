@@ -237,7 +237,7 @@ function ProcurementSpendTab() {
                 />
                 <Tooltip
                   cursor={{ stroke: CHART_COLORS.primary, strokeWidth: 1 }}
-                  formatter={(value: number) => formatMoney(value)}
+                  formatter={(value) => formatMoney(Number(value))}
                   {...CHART_TOOLTIP}
                 />
                 <Area
@@ -362,7 +362,7 @@ function ProjectCostingTab() {
                 />
                 <Tooltip
                   cursor={CHART_CURSOR}
-                  formatter={(value: number) => formatMoney(value)}
+                  formatter={(value) => formatMoney(Number(value))}
                   {...CHART_TOOLTIP}
                 />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
@@ -477,7 +477,7 @@ function FinancialSummaryTab() {
                 />
                 <Tooltip
                   cursor={CHART_CURSOR}
-                  formatter={(value: number) => formatMoney(value)}
+                  formatter={(value) => formatMoney(Number(value))}
                   {...CHART_TOOLTIP}
                 />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
@@ -534,7 +534,7 @@ function VendorPerformanceTab() {
               tickFormatter={(value: number) => `${value}%`}
             />
             <YAxis type="category" dataKey="vendorName" tick={CHART_AXIS_TICK} width={160} />
-            <Tooltip cursor={CHART_CURSOR} formatter={(value: number) => `${value.toFixed(1)}%`} {...CHART_TOOLTIP} />
+            <Tooltip cursor={CHART_CURSOR} formatter={(value) => `${Number(value).toFixed(1)}%`} {...CHART_TOOLTIP} />
             <Bar dataKey="onTimeDeliveryRate" name="On-time delivery" radius={[0, 4, 4, 0]} maxBarSize={20}>
               {chartData.map((row) => (
                 <Cell
