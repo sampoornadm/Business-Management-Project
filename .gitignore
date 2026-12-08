@@ -88,3 +88,6 @@ project-flow.drawio
 project-flow.png
 start.sh
 brag-output/
+
+# stage.sh run state (pids/logs)
+.stage/

@@ -31,6 +31,7 @@ packages/database/ Prisma schema, migrations, seed (@bmp/database)
 pnpm dev             # web (:3000) + server (:4000) + BullMQ worker, watch mode
 pnpm build / lint / typecheck / test   # across all workspaces via Turborepo
 pnpm dev:autologin   # DEV/TEST ONLY: 2nd web instance on 127.0.0.1:3100, auto-signed-in as superadmin (needs API on :4000)
+./stage.sh start|stop|status|promote   # stage (pre-prod, real data) on :3200/:4200 — docs/staging.md
 pnpm db:migrate      # prisma migrate DEPLOY (uses root .env) — applies existing migrations
 pnpm db:migrate:create --name <name>   # authors a new migration as --create-only, then edit its SQL
 pnpm db:seed         # idempotent: roles/permissions/sample users from @bmp/types' matrix
@@ -122,6 +123,11 @@ total — never trust a client-sent status, same "recompute on read" rule as BOQ
 receiving status.
 
 ## Gotchas already solved here (don't rediscover)
+
+- Two environments run on this Mac: **stage** (`~/BMP-Stage` worktree, DB `bmp_stage`, :3200/:4200,
+  owns the real `~/BMP-Businesses` and portal profile) holds the user's real data; **dev** (this
+  checkout, DB `bmp`, :3000/:4000, `~/BMP-Businesses-dev`) is a disposable copy. Never point dev at
+  stage's DB/bucket/folder, and only change stage via `./stage.sh promote`. See `docs/staging.md`.
 
 - Turborepo strips env vars from tasks by default → root `turbo.json` sets `"envMode": "loose"`.
 - Don't put `NODE_ENV` in root `.env` — breaks `next build` (needs to self-set `production`).

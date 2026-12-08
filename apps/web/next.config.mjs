@@ -24,13 +24,15 @@ const nextConfig = {
   // public tunnel does — breaks that signature. Routing through this same-process
   // rewrite instead means the actual request to MinIO always has Host: localhost:9000,
   // exactly what was signed, regardless of what public URL the browser used to get here.
+  //
+  // API_PROXY_URL lets a second environment (stage.sh: web :3200 -> API :4200) run beside dev.
   async rewrites() {
+    const api = process.env.API_PROXY_URL ?? "http://localhost:4000";
+    const s3 = process.env.S3_ENDPOINT ?? "http://localhost:9000";
+    const bucket = process.env.S3_BUCKET ?? "bmp-attachments";
     return [
-      { source: "/api/v1/:path*", destination: "http://localhost:4000/api/v1/:path*" },
-      {
-        source: `/${process.env.S3_BUCKET ?? "bmp-attachments"}/:path*`,
-        destination: `http://localhost:9000/${process.env.S3_BUCKET ?? "bmp-attachments"}/:path*`,
-      },
+      { source: "/api/v1/:path*", destination: `${api}/api/v1/:path*` },
+      { source: `/${bucket}/:path*`, destination: `${s3}/${bucket}/:path*` },
     ];
   },
   webpack(config) {
