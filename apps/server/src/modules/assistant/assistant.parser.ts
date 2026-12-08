@@ -132,10 +132,13 @@ function looksLikeDocumentNumber(message: string): boolean {
  * or null. Read here, not by the LLM, so the exact number reaches the search unaltered.
  */
 export function findSubmissionNumber(message: string): string | null {
+  // Each whitespace run sits between fixed tokens, so no two quantifiers can split the same
+  // characters (CodeQL: polynomial regex); the "has a digit" check is done outside the regex.
   const match = message.match(
-    /\b(?:submission|response)\s+(?:ref(?:erence)?|no|number|#)\.?\s*(?:is\s+)?[:#-]?\s*([A-Za-z0-9/-]*\d[A-Za-z0-9/-]*)/i,
+    /\b(?:submission|response)\s+(?:ref(?:erence)?|no|number|#)\.?(?:\s+is)?(?:\s*[:#-])?\s*([A-Za-z0-9/-]+)/i,
   );
-  return match?.[1] ?? null;
+  const value = match?.[1];
+  return value && /\d/.test(value) ? value : null;
 }
 
 export function parseMessage(message: string, now: Date, tz: string): ParsedMessage {
