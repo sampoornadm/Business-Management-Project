@@ -87,7 +87,10 @@ start_one() { # name command...
   if [ -f "$RUN_DIR/$name.pid" ] && kill -0 "$(cat "$RUN_DIR/$name.pid")" 2>/dev/null; then
     echo "$name already running"; return
   fi
-  (cd "$STAGE_DIR" && nohup node_modules/.bin/dotenv -e .env -- "$@" >> "$RUN_DIR/$name.log" 2>&1 & echo $! > "$RUN_DIR/$name.pid")
+  # Redirect the whole subshell (and exec) so nothing keeps the caller's stdout open.
+  (cd "$STAGE_DIR" && exec nohup node_modules/.bin/dotenv -e .env -- "$@") \
+    >> "$RUN_DIR/$name.log" 2>&1 < /dev/null &
+  echo $! > "$RUN_DIR/$name.pid"
 }
 
 start() {
