@@ -1,7 +1,18 @@
 "use client";
 
 import { DEFAULT_GST_RATE, type BoqDto, type BoqItemDto, type RfqVendorSuggestionsDto } from "@bmp/types";
-import { AiBadge, Badge, Button, confirmAction, type EditableTreeColumn, EditableTreeTable, formatMoney, Input, useToast } from "@bmp/ui";
+import {
+  AiBadge,
+  Badge,
+  Button,
+  confirmAction,
+  type EditableTreeColumn,
+  EditableTreeTable,
+  EMPTY_VALUE,
+  formatMoney,
+  Input,
+  useToast,
+} from "@bmp/ui";
 import { AlertTriangle, Check, Send, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -323,6 +334,8 @@ export function BoqItemGrid({
       editable: canEditPricing,
       inputType: "money",
       getValue: (item) => rateBeforeCharges(item),
+      // Read-only (rates finalized / no edit rights): show it as money, not the raw number.
+      render: (item) => <span className="tabular-nums">{formatMoney(rateBeforeCharges(item))}</span>,
       onCommit: (item, value) => void commitField(item, "rate", value),
       // Lowest rate a likely bidder is expected to quote for this item (see Competitors).
       renderBelow: (item) =>
@@ -384,6 +397,21 @@ export function BoqItemGrid({
       header: "Amount",
       align: "right",
       getValue: (item) => formatMoney(item.amount),
+    },
+    {
+      key: "finalMarkup",
+      header: "Final markup %",
+      align: "right",
+      widthClassName: "w-24",
+      // Quoted rate (after markup, manual rate edits and spread-in charges) against the vendor base rate.
+      render: (item) => {
+        const markup = finalMarkupPercent(item);
+        return markup === null ? (
+          <span className="text-muted-foreground">{EMPTY_VALUE}</span>
+        ) : (
+          <span className="tabular-nums">{markup}%</span>
+        );
+      },
     },
     {
       key: "hsnCode",
@@ -576,6 +604,11 @@ export function BoqItemGrid({
 
 function anyChargeLoad(items: BoqItemDto[]): boolean {
   return items.some((item) => Boolean(item.chargeLoad) || anyChargeLoad(item.children));
+}
+
+function finalMarkupPercent(item: BoqItemDto): number | null {
+  if (item.rate === null || !item.baseRate) return null;
+  return Math.round((item.rate / item.baseRate - 1) * 10000) / 100;
 }
 
 function rateBeforeCharges(item: BoqItemDto): number | null {
