@@ -549,7 +549,7 @@ export class TenderExtractionService {
       aiNotes && (sections?.length || notes) ? this.startNotesCleanup(text, sections) : undefined;
 
     // Header fields for the recognized IISCO/SAIL template are also parsed
-    // deterministically — tenderNumber is the DB's @unique key, so it gets
+    // deterministically — tenderNumber is the DB's per-business unique key, so it gets
     // the same precision guarantee, and every field this template exposes
     // is mechanically extractable (see tender-header.parser.ts). The LLM is
     // only invoked as a fallback for a document that doesn't match this

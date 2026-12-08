@@ -17,7 +17,7 @@ function sanitizeTitle(title: string): string {
   return cleaned.length > MAX_TITLE_LENGTH ? cleaned.slice(0, MAX_TITLE_LENGTH).trim() : cleaned;
 }
 
-// Only the title is sanitized — tenderNumber is used as-is (it's @unique and,
+// Only the title is sanitized — tenderNumber is used as-is (unique within its business folder and,
 // in practice, plain alphanumeric). This keeps the leading token recoverable
 // by tenderNumberFromFolderName even after a sanitization change.
 export function tenderFolderName(tender: TenderFolderInfo): string {

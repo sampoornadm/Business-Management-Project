@@ -526,7 +526,8 @@ model Tender {
   id                  String         @id @default(uuid())
   businessId          String
   business            Business       @relation(fields: [businessId], references: [id], onDelete: Restrict)
-  tenderNumber        String         @unique
+  // Unique per business, not globally: two of our businesses can bid on the same RFx.
+  tenderNumber        String
   title               String
   clientId            String
   client              Organization   @relation(fields: [clientId], references: [id], onDelete: Restrict)
@@ -613,6 +614,7 @@ model Tender {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  @@unique([businessId, tenderNumber])
   @@index([businessId])
   @@index([clientId])
   @@index([status])

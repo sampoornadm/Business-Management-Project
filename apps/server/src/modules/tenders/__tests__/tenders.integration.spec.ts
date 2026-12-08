@@ -9,6 +9,7 @@ import {
   cleanupIntegrationTestUser,
   createIntegrationTestUser,
   type IntegrationTestUser,
+  switchToSecondBusiness,
   TEST_PASSWORD,
 } from "../../../shared/test-utils/integration-auth.js";
 
@@ -90,6 +91,18 @@ describe("Tender workflow (integration)", () => {
     const fetched = await request(app).get(`/api/v1/tenders/${tenderId}`).set("Authorization", `Bearer ${accessToken}`);
     expect(fetched.body.data.submissionReference).toBe("ABC/123");
     expect(fetched.body.data.ratesLockedAt).not.toBeNull();
+  });
+
+  it("allows the same tender number in two businesses but not twice in one", async () => {
+    const body = { tenderNumber: `TND-${randomUUID().slice(0, 8)}`, title: "Shared RFx", clientId: organizationId };
+    const create = (token: string) =>
+      request(app).post("/api/v1/tenders").set("Authorization", `Bearer ${token}`).send(body);
+
+    expect((await create(accessToken)).status).toBe(201);
+    expect((await create(accessToken)).status).toBe(409);
+    expect((await create(await switchToSecondBusiness(app, testUser))).status).toBe(201);
+    // Later tests expect the second business to have no tenders.
+    await prisma.tender.deleteMany({ where: { tenderNumber: body.tenderNumber } });
   });
 
   it("two submissions produce a readable change log", async () => {
