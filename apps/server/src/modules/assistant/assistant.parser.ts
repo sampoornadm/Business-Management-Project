@@ -127,6 +127,17 @@ function looksLikeDocumentNumber(message: string): boolean {
   return tokens.some((t) => (t.match(/\d/g) ?? []).length >= 4);
 }
 
+/**
+ * The number after "submission/response number|no|ref" ("tender with submission no. 6100012345"),
+ * or null. Read here, not by the LLM, so the exact number reaches the search unaltered.
+ */
+export function findSubmissionNumber(message: string): string | null {
+  const match = message.match(
+    /\b(?:submission|response)\s+(?:ref(?:erence)?|no|number|#)\.?\s*(?:is\s+)?[:#-]?\s*([A-Za-z0-9/-]*\d[A-Za-z0-9/-]*)/i,
+  );
+  return match?.[1] ?? null;
+}
+
 export function parseMessage(message: string, now: Date, tz: string): ParsedMessage {
   let text = message;
 

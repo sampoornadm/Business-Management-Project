@@ -98,6 +98,16 @@ describe("Reports & search (integration)", () => {
     expect(response.body.data.results.some((r: { id: string }) => r.id === tenderId)).toBe(true);
   });
 
+  it("finds a tender by its submission number via global search", async () => {
+    const reference = `SUB-${randomUUID().slice(0, 8)}`;
+    await prisma.tender.update({ where: { id: tenderId }, data: { submissionReference: reference } });
+    const response = await request(app)
+      .get(`/api/v1/search?q=${reference}`)
+      .set("Authorization", `Bearer ${accessToken}`);
+    expect(response.status).toBe(200);
+    expect(response.body.data.results.some((r: { id: string }) => r.id === tenderId)).toBe(true);
+  });
+
   it("rejects a search query shorter than 2 characters", async () => {
     const response = await request(app).get("/api/v1/search?q=a").set("Authorization", `Bearer ${accessToken}`);
     expect(response.status).toBe(400);

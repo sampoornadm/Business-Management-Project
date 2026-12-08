@@ -16,6 +16,24 @@ import { toSkipTake } from "../../shared/utils/pagination.js";
 
 import { TENDER_FILTER_COLUMNS, TENDER_SORT_COLUMNS } from "./tenders.filter-columns.js";
 
+/**
+ * Free-text tender match used by the tenders list and global search: title, tender number, or any
+ * submission number we used for it (current reference, an earlier submission's, or the portal's
+ * response number).
+ */
+export function tenderTextSearchWhere(query: string): Prisma.TenderWhereInput {
+  const contains = { contains: query, mode: "insensitive" } as const;
+  return {
+    OR: [
+      { title: contains },
+      { tenderNumber: contains },
+      { submissionReference: contains },
+      { submissions: { some: { submissionReference: contains } } },
+      { portalBids: { some: { responseNumber: contains } } },
+    ],
+  };
+}
+
 const userSummarySelect = { id: true, firstName: true, lastName: true, email: true } as const;
 const actorSummarySelect = { id: true, firstName: true, lastName: true } as const;
 
@@ -213,14 +231,7 @@ export class TendersRepository implements ITendersRepository {
             },
           }
         : {}),
-      ...(filters.search
-        ? {
-            OR: [
-              { title: { contains: filters.search, mode: "insensitive" } },
-              { tenderNumber: { contains: filters.search, mode: "insensitive" } },
-            ],
-          }
-        : {}),
+      ...(filters.search ? tenderTextSearchWhere(filters.search) : {}),
     };
 
     const chipWhere = buildPrismaFilterWhere(
