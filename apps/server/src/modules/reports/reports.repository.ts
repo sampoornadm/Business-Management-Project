@@ -1,5 +1,7 @@
 import type { PrismaClient, TenderStatus } from "@bmp/database";
 
+import { tenderTextSearchWhere } from "../tenders/tenders.repository.js";
+
 export interface PurchaseOrderSpendRow {
   amount: number;
   vendorId: string;
@@ -277,13 +279,7 @@ export class ReportsRepository implements IReportsRepository {
 
   searchTenders(businessId: string, query: string): Promise<{ id: string; tenderNumber: string; title: string }[]> {
     return this.prisma.tender.findMany({
-      where: {
-        businessId,
-        OR: [
-          { tenderNumber: { contains: query, mode: "insensitive" } },
-          { title: { contains: query, mode: "insensitive" } },
-        ],
-      },
+      where: { businessId, ...tenderTextSearchWhere(query) },
       select: { id: true, tenderNumber: true, title: true },
       take: SEARCH_LIMIT,
     });

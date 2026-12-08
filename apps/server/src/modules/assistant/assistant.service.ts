@@ -12,7 +12,7 @@ import { generateJson, generateText } from "../../infra/llm/ollama.client.js";
 import type { ReportsService } from "../reports/reports.service.js";
 
 import { mergeState, removeFilter } from "./assistant.merge.js";
-import { parseMessage } from "./assistant.parser.js";
+import { findSubmissionNumber, parseMessage } from "./assistant.parser.js";
 import { buildChips, buildReply, hitToResult } from "./assistant.presenter.js";
 import { ENTITY_LABELS, ENTITY_PERMISSION, ENTITY_STATUSES, normalizeState } from "./assistant.query.js";
 import type { AssistantHit, AssistantKindResult, IAssistantRepository } from "./assistant.repository.js";
@@ -67,6 +67,10 @@ export class AssistantService {
 
     const message = input.message.trim();
     const parsed = parseMessage(message, this.now(), this.timezone);
+
+    // "submission number 6100012345": search for exactly that number, no LLM rewording.
+    const submissionNumber = findSubmissionNumber(message);
+    if (submissionNumber) return this.legacySearch(message, caller.businessId, submissionNumber);
 
     // A document number is a lookup, not a filter query.
     if (parsed.documentNumber && !parsed.date && parsed.statuses.length === 0) {
@@ -155,7 +159,7 @@ export class AssistantService {
 
   // ---------- original document search (nothing structured to filter on) ----------
 
-  private async legacySearch(message: string, businessId: string): Promise<AssistantQueryResultDto> {
+  private async legacySearch(message: string, businessId: string, exactQuery?: string): Promise<AssistantQueryResultDto> {
     const nothing = (reply: string): AssistantQueryResultDto => ({
       reply,
       results: [],
@@ -165,14 +169,16 @@ export class AssistantService {
     });
     if (!message) return nothing("Nothing found matching that.");
 
-    let searchQuery = message;
-    try {
-      const raw = await generateJson(buildIntentPrompt(message));
-      const intent = parseIntent(raw);
-      if (intent) searchQuery = intent.tenderNumber ?? intent.freeTextQuery;
-    } catch (err) {
-      if (!(err instanceof ServiceUnavailableError)) throw err;
-      // Ollama down: fall back to searching on the raw message.
+    let searchQuery = exactQuery ?? message;
+    if (!exactQuery) {
+      try {
+        const raw = await generateJson(buildIntentPrompt(message));
+        const intent = parseIntent(raw);
+        if (intent) searchQuery = intent.tenderNumber ?? intent.freeTextQuery;
+      } catch (err) {
+        if (!(err instanceof ServiceUnavailableError)) throw err;
+        // Ollama down: fall back to searching on the raw message.
+      }
     }
 
     const searchResult = await this.reportsService.search(businessId, searchQuery);

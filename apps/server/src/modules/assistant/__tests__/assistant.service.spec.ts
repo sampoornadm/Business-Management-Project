@@ -225,6 +225,23 @@ describe("AssistantService — plain document search path", () => {
     expect(repo.findBills).not.toHaveBeenCalled(); // a document number is a lookup, not a filter query
   });
 
+  it("searches for the exact submission number without asking the LLM", async () => {
+    generateTextMock.mockRejectedValue(new ServiceUnavailableError("Ollama not reachable"));
+    const search = vi.fn().mockResolvedValue({
+      query: "6100012345",
+      results: [{ type: "Tender", id: "t1", title: "Switchgear supply", subtitle: "TND-2041", href: "/tenders/t1" }],
+    });
+    const repo = fakeRepository();
+    const { service } = build(repo, { search });
+
+    const result = await service.query({ message: "show the tender with submission no. 6100012345" }, caller);
+
+    expect(generateJsonMock).not.toHaveBeenCalled();
+    expect(search).toHaveBeenCalledWith(businessId, "6100012345");
+    expect(result.results).toHaveLength(1);
+    expect(repo.findTenders).not.toHaveBeenCalled();
+  });
+
   it("falls back to the raw message when Ollama can't parse intent", async () => {
     generateJsonMock.mockRejectedValue(new ServiceUnavailableError("Ollama not reachable"));
     generateTextMock.mockRejectedValue(new ServiceUnavailableError("Ollama not reachable"));
