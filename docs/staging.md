@@ -24,6 +24,7 @@ Over the LAN, stage is `http://<this Mac's IP>:3200`.
 ./stage.sh stop
 ./stage.sh status    # logs: ~/BMP-Stage/.stage/{server,worker,web}.log
 ./stage.sh promote   # ship what's on main to stage
+./stage.sh autostart # start stage at login (off: ./stage.sh autostart off)
 ```
 
 `promote` backs up `bmp_stage` to `~/BMP-Backups/bmp_stage-<time>.dump` first, then merges `main`
@@ -38,7 +39,10 @@ restarts. Only committed work on `main` reaches stage. To roll back data:
   `hnsw.iterative_scan` on `bmp_stage`, which `pg_dump` does not carry (see CLAUDE.md).
 - Dev's data is now a separate copy: what you create on :3000 never shows on :3200, and the
   other way round. Drop real tender files in `~/BMP-Businesses`; stage's worker picks them up.
-- Stage does not start on boot; run `./stage.sh start`.
+- `./stage.sh autostart` installs a launchd login item (`~/Library/LaunchAgents/local.bmp.stage.plist`)
+  that runs `start` at login. `start` opens Docker Desktop if it is not running and waits up to
+  5 minutes for postgres. The login item points at this checkout's `stage.sh`, so re-run
+  `autostart` if the repo moves. Without it, run `./stage.sh start` after a reboot.
 - `promote` re-runs the seed, which resets the seeded sample users' roles (`*@bmp.local`) to their
   defaults. Real users are untouched.
 
