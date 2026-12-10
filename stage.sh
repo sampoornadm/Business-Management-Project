@@ -6,6 +6,7 @@
 #   ./stage.sh stop
 #   ./stage.sh status
 #   ./stage.sh promote   back up stage DB, merge main into stage, migrate, seed, rebuild, restart
+#   ./stage.sh autostart [on|off]   start stage (and Docker) at login via launchd
 #
 # Stage shares dev's Docker containers (postgres/redis/minio/mailhog) but nothing inside them:
 # own database, own Redis db index, own bucket, own business folder, own refresh cookie.
@@ -93,8 +94,19 @@ start_one() { # name command...
   echo $! > "$RUN_DIR/$name.pid"
 }
 
+wait_for_postgres() { # after login Docker Desktop may not be up yet; containers restart with it
+  local i
+  for i in $(seq 60); do
+    pg pg_isready -q 2>/dev/null && return
+    [ "$i" = 1 ] && { docker info >/dev/null 2>&1 || open -ga Docker; echo "waiting for postgres…"; }
+    sleep 5
+  done
+  echo "postgres not ready after 5 minutes"; exit 1
+}
+
 start() {
   mkdir -p "$RUN_DIR"
+  wait_for_postgres
   start_one server pnpm --filter @bmp/server exec tsx src/index.ts
   start_one worker pnpm --filter @bmp/server exec tsx src/worker.ts
   start_one web pnpm --filter @bmp/web exec next start --port "$WEB_PORT"
@@ -135,7 +147,34 @@ promote() {
   start
 }
 
+PLIST="$HOME/Library/LaunchAgents/local.bmp.stage.plist"
+
+autostart() { # on|off — launchd login item that runs `start` (and so opens Docker) at login
+  launchctl bootout "gui/$(id -u)" "$PLIST" 2>/dev/null || true
+  if [ "${1:-on}" = off ]; then rm -f "$PLIST"; echo "autostart off"; return; fi
+  mkdir -p "$RUN_DIR"
+  # launchd's PATH lacks Homebrew/Docker; the server also needs it for soffice/pdftotext.
+  # AbandonProcessGroup: `start` exits after backgrounding, launchd must not kill its children.
+  cat > "$PLIST" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>local.bmp.stage</string>
+  <key>ProgramArguments</key><array><string>$DEV_DIR/stage.sh</string><string>start</string></array>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
+  <key>RunAtLoad</key><true/>
+  <key>AbandonProcessGroup</key><true/>
+  <key>StandardOutPath</key><string>$RUN_DIR/autostart.log</string>
+  <key>StandardErrorPath</key><string>$RUN_DIR/autostart.log</string>
+</dict></plist>
+EOF
+  plutil -lint -s "$PLIST"
+  launchctl bootstrap "gui/$(id -u)" "$PLIST"
+  echo "autostart on: $PLIST (log: $RUN_DIR/autostart.log)"
+}
+
 case "${1:-}" in
   setup|start|stop|status|promote) "$1" ;;
-  *) sed -n '2,12p' "$0"; exit 1 ;;
+  autostart) autostart "${2:-on}" ;;
+  *) sed -n '2,13p' "$0"; exit 1 ;;
 esac
