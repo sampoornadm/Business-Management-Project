@@ -229,6 +229,16 @@ receiving status.
   bid whose supplier name equals the business name, and from then on any bid of a `Competitor` with
   `isSelf` (also settable by hand on the competitor page). Rank, trend, predicted rate and rate to beat are derived on read, never
   stored; the crown is the lowest overall *quote*, not who was awarded the order.
+- MinIO no longer publishes images: `minio/minio` and `minio/mc` on Docker Hub (and quay.io) return
+  "pull access denied". Machines that already have them cached keep working, so it only shows on a
+  fresh machine. CI and `installer/windows/` use `bitnamilegacy/minio` (frozen, but pullable), which
+  creates buckets itself from `MINIO_DEFAULT_BUCKETS`, so there is no `minio-init`. The root
+  `docker-compose.yml` still names the old images.
+- The server image is Alpine (musl), but `onnxruntime-node` (via `@huggingface/transformers`, the HSN
+  classifier) ships glibc-only Linux binaries: a top-level import crashed server and worker at
+  startup with `ld-linux-x86-64.so.2: No such file or directory`. `classification.embedder.ts`
+  therefore imports it lazily. CI's `docker-build` only builds images, never starts them; run one
+  before trusting a Dockerfile change.
 - Repeatedly re-running integration tests against the same Redis burns through the login rate
   limiter (`RATE_LIMITS.LOGIN`) and integration tests will start failing with 429s that look like
   real bugs. `docker compose exec redis redis-cli FLUSHALL` before a fresh run if that happens.
