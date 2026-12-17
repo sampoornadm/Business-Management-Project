@@ -163,6 +163,14 @@ permission matches every key without a corresponding database row.
   container stdout into whatever log aggregator you use (CloudWatch, Loki, ELK, or just `docker
   compose logs`); no code changes needed since the JSON is already structured for that.
 
+## Windows test install (one zip)
+
+`installer/windows/build.sh` (run on the Mac) cross-builds the images for x64 and writes
+`~/BMP-Installers/bmp-windows-test-<date>.zip` (~1.5 GB): images, a compose file, `install.cmd`.
+On Windows: Docker Desktop, unzip, double-click `install.cmd`. It generates its own secrets, migrates,
+seeds the demo users (fresh data, nothing copied from this machine) and serves `http://localhost:3000`.
+Re-running it with a newer `images.tar` upgrades in place. See `installer/windows/README.txt`.
+
 ## Portal browser (SAIL ISP bid fill) - desktop installs only
 
 The bid-fill buttons open a real Chromium window, so they work only where the server runs on a user's desktop (Windows or Mac). The Docker stack above cannot show a window on a user's screen; there the buttons return a clear error and everything else works as normal.

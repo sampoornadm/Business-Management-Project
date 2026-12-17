@@ -20,8 +20,16 @@ FROM deps AS build
 COPY packages ./packages
 COPY apps/web ./apps/web
 COPY turbo.json ./turbo.json
-ARG NEXT_PUBLIC_API_URL
-ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL}
+# All baked in at build time. NEXT_PUBLIC_API_URL must not be empty: "" is not nullish, so it would
+# skip env.ts's "/api/v1" default and send every API call to the wrong path. next.config.mjs's
+# rewrites (API proxy + presigned-file proxy) are resolved by `next build` too, so they need the
+# compose service names here; the localhost defaults only work outside a container.
+ARG NEXT_PUBLIC_API_URL=/api/v1
+ARG API_PROXY_URL=http://server:4000
+ARG S3_ENDPOINT=http://minio:9000
+ARG S3_BUCKET=bmp-attachments
+ENV NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL} API_PROXY_URL=${API_PROXY_URL} \
+    S3_ENDPOINT=${S3_ENDPOINT} S3_BUCKET=${S3_BUCKET}
 RUN pnpm --filter @bmp/web build
 
 FROM base AS runner

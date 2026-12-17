@@ -1,7 +1,7 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { env as transformersEnv, pipeline, type FeatureExtractionPipeline } from "@huggingface/transformers";
+import type { FeatureExtractionPipeline } from "@huggingface/transformers";
 
 /**
  * Runs the locally-trained HSN classifier's encoder in this process.
@@ -30,6 +30,12 @@ export function resolveModelDir(): string {
 }
 
 export async function createEmbedder(modelDir: string = resolveModelDir()): Promise<Embedder> {
+  // Loaded here, not at the top of the file: it pulls in onnxruntime-node, whose Linux binaries
+  // need glibc. On the musl (Alpine) Docker image a top-level import crashed the server and worker
+  // at startup; now only classifying fails there, and that needs the model, which images lack.
+  // ponytail: classification stays unavailable in Docker; a glibc base image + the model dir fixes that.
+  const { env: transformersEnv, pipeline } = await import("@huggingface/transformers");
+
   // Transformers.js resolves a model as <localModelPath>/<name>, and must never reach the Hub:
   // this model is ours and there is nothing there to fall back to.
   transformersEnv.allowRemoteModels = false;

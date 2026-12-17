@@ -1,0 +1,115 @@
+# Windows test install (see README.txt). Same stack as the repo's docker-compose.yml, but runs the
+# pre-built images shipped in images.tar instead of building, publishes only the web app and the
+# mail catcher (so it does not clash with anything else on the machine), and reads its secrets from
+# the .env that install.ps1 generates.
+name: bmp-test
+
+x-app-env: &app-env
+  NODE_ENV: production
+  DATABASE_URL: postgresql://bmp:${POSTGRES_PASSWORD}@postgres:5432/bmp?schema=public
+  REDIS_URL: redis://redis:6379
+  S3_ENDPOINT: http://minio:9000
+  S3_ACCESS_KEY_ID: bmp_minio
+  S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
+  S3_BUCKET: bmp-attachments
+  S3_FORCE_PATH_STYLE: "true"
+  SMTP_HOST: mailhog
+  SMTP_PORT: "1025"
+  ACCESS_TOKEN_SECRET: ${ACCESS_TOKEN_SECRET}
+  SEED_USER_PASSWORD: ${SEED_USER_PASSWORD}
+  CORS_ORIGIN: http://localhost:${WEB_PORT:-3000}
+  WEB_APP_URL: http://localhost:${WEB_PORT:-3000}
+  # Ollama is optional and runs on Windows itself, not in a container.
+  OLLAMA_BASE_URL: http://host.docker.internal:11434
+  BUSINESSES_ROOT_DIR: /data/businesses
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: bmp
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: bmp
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bmp"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # MinIO stopped publishing images to Docker Hub (minio/minio and minio/mc now return "pull access
+  # denied"), so this uses the frozen Bitnami build CI already uses. It creates the bucket itself
+  # from MINIO_DEFAULT_BUCKETS, which replaces the repo compose file's minio-init step.
+  minio:
+    image: bitnamilegacy/minio:latest
+    restart: unless-stopped
+    environment:
+      MINIO_ROOT_USER: bmp_minio
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      MINIO_DEFAULT_BUCKETS: bmp-attachments
+    volumes:
+      - miniodata:/bitnami/minio/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  mailhog:
+    image: mailhog/mailhog:latest
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${MAIL_PORT:-8025}:8025"
+
+  server:
+    image: bmp-server:windows-test
+    restart: unless-stopped
+    environment: *app-env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./businesses:/data/businesses
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      minio: { condition: service_healthy }
+
+  worker:
+    image: bmp-server:windows-test
+    command: ["./apps/server/node_modules/.bin/tsx", "apps/server/dist/worker.js"]
+    restart: unless-stopped
+    environment: *app-env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./businesses:/data/businesses
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      minio: { condition: service_healthy }
+
+  web:
+    image: bmp-web:windows-test
+    restart: unless-stopped
+    depends_on:
+      - server
+    ports:
+      - "127.0.0.1:${WEB_PORT:-3000}:3000"
+
+volumes:
+  pgdata:
+  redisdata:
+  miniodata:
